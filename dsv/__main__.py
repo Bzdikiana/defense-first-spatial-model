@@ -19,7 +19,20 @@ def main(argv=None) -> int:
     sc.add_argument("--step", type=int, default=2,
                     help="score every N-th tracking frame (default 2: five moments a second; 5 is faster, two a second)")
     sc.add_argument("--no-download", action="store_true", help="fail instead of downloading a missing match")
+    st = sub.add_parser("site", help="build the Defensive Cover website (a folder that opens without a server)")
+    st.add_argument("--out", default="website", help="output folder (default: website)")
+    st.add_argument("--matches", type=int, nargs="*", default=None,
+                    help="SkillCorner match ids (default: every match in <data>/matches)")
+    st.add_argument("--data", default="data", help="where matches are stored or downloaded to (default: data)")
+    st.add_argument("--download", action="store_true", help="download matches that are missing")
+    st.add_argument("--zip", action="store_true", help="also write <out>.zip to share")
     a = ap.parse_args(argv)
+
+    if a.command == "site":
+        from .website import build_site
+        out = build_site(a.out, a.matches, a.data, download=a.download, zip_=a.zip)
+        print(f"open {Path(out) / 'index.html'}")
+        return 0
 
     s = score_match(a.match_id, a.data, top=a.top, step=a.step, download=not a.no_download)
     meta, t = s.meta, moments_table(s.moments)

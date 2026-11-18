@@ -24,3 +24,6 @@ packages = ["dsv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+dsv = ["web/*.html", "web/assets/*"]

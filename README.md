@@ -75,10 +75,8 @@ match-bootstrap intervals.
 The defense's cover of reachable danger predicts shots on held-out matches once it is kept
 apart from where the ball is. Multiplying the two, as most space-value metrics do, hid it:
 a lesson for anyone ranking or optimizing defenses with threat-weighted pitch control. The
-package ships every model fitted to the open data so others can score their own
-situations, and an interactive explorer recomputes it in the browser as you drag a
-defender. Next:
-more matches per player, to see whether individual defending skill becomes measurable.
+package ships every model fitted to the open data, and a website replays every moment of
+the 20 matches, recomputing the model as you drag a player. Next: more matches per player, to see whether individual defending skill becomes measurable.
 
 ## Run it
 
@@ -96,12 +94,12 @@ jupyter notebook submission.ipynb
 through the whole model in a few minutes, using the constants shipped in `dsv`. The
 20-match analysis (about three hours) is `python scripts/00_fetch_data.py` followed by
 scripts `01` to `17`, each writing a report to [`reports/`](reports). `python -m dsv score
-<match_id>` scores any open-data match and lists its critical moments. Commands, every model
-and its validation, and notes on the open data: [docs/RESEARCH.md](docs/RESEARCH.md).
+<match_id>` lists a match's critical moments; `python -m dsv site --zip` builds the website
+(opens without a server). Commands, models, validation and data notes:
+[docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Repository
 
 `dsv/` the package (pitch control, xG, xT, threat, two-part model, attribution, pressing),
-`scripts/` the pipeline, `explorer/` the interactive replay, `reports/` and `figs/` the
-outputs, `tests/` the tests. MIT licence ([LICENSE.md](LICENSE.md)). Data: SkillCorner open
+`dsv/web/` the website, `scripts/` the pipeline, `reports/` and `figs/` the outputs, `tests/` the tests. MIT licence ([LICENSE.md](LICENSE.md)). Data: SkillCorner open
 data, loaded from its GitHub repository and not included here.

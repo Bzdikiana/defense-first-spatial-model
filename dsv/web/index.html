@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defensive Cover</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="index.html"><i></i>Defensive Cover</a>
+  <nav aria-label="Site">
+    <a href="index.html" aria-current="page">Home</a>
+    <a href="explorer.html">Explorer</a>
+    <a href="method.html">How it works</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">SkillCorner open data · A-League 2024/25 · 20 matches</div>
+      <h1>How much danger does a defense leave open?</h1>
+      <p class="lede">Most good defending never shows up in event data: the best defensive work is the pass that is never played. From tracking data, five times a second, this measures how much of the danger around the ball the defense covers, compares it with a typical defense in the same situation, and turns it into the chance of a shot in the next five seconds.</p>
+      <div class="actions">
+        <a class="btn" href="explorer.html">Open the explorer</a>
+        <a class="btn ghost" href="method.html">How it works</a>
+      </div>
+    </div>
+    <figure>
+      <img src="assets/hero.png" alt="A pitch seen at an angle: the danger a defense leaves open rises as an orange hill around the ball near goal, with attackers standing on it." width="1200" height="760">
+      <figcaption>A critical moment in 3D: the hill is the danger the defense leaves open, the pins are the players.</figcaption>
+    </figure>
+  </section>
+
+  <section class="block">
+    <h2>What the data says</h2>
+    <div class="cards">
+      <div class="card">
+        <span class="stat">×0.35 <small>odds of a shot</small></span>
+        <p><b>Cover matters beyond where the ball is.</b> At the same ball position, each step up in cover (one unit on the logit scale) cuts the odds of a shot in the next 5 s to about a third. It holds on matches the model never saw, and at 3, 5 and 10 seconds.</p>
+      </div>
+      <div class="card">
+        <span class="stat">peak, <small>not average</small></span>
+        <p><b>Defending is decided at the critical moment.</b> Cover at the moment of greatest danger predicts whether a possession ends in a shot; cover averaged over the possession does not.</p>
+      </div>
+      <div class="card">
+        <span class="stat">−13 <small>shots per 100</small></span>
+        <p><b>A beaten press is expensive.</b> Measured against typical play from the same situation, a press that is played through costs about 13 shots per 100 presses. A high press wins the pressing team about one extra shot per 170 presses; in 20 matches that cannot be told apart from breaking even.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Start with a story</h2>
+    <p class="muted">Each opens the explorer on a moment. Press Play, or drag a player to ask the model what a different shape would have been worth.</p>
+    <div class="stories" id="stories"></div>
+  </section>
+
+  <section class="block">
+    <h2>Or pick any match</h2>
+    <p class="muted">Every possession of every match is in the explorer, five moments a second. Each match lists its critical moments: the ten times each defense left the most open compared with a typical defense. On matches the model was not fitted on, a shot followed 33% of these moments, against 28% expected from where the ball was.</p>
+    <div class="tablewrap"><table class="list" id="matches"><thead><tr><th>Date</th><th>Match</th><th class="num">Score</th><th class="num">Possessions</th><th class="num">Size</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="block">
+    <h2>Use it on other matches</h2>
+    <p>The model is the <code>dsv</code> Python package, with every constant fitted to these 20 matches. Two commands do most of the work:</p>
+    <pre class="cmd">python -m dsv score 1925299          # list a match's critical moments in the terminal
+python -m dsv site --matches 1925299 2017461 --download --zip   # build this website for any SkillCorner matches</pre>
+    <p class="muted">This folder is the whole site: it opens straight from disk, no server or internet needed beyond the fonts. To share it, send the zip or put the folder on any web host.</p>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <span>Data: SkillCorner open data (A-League 2024/25, broadcast tracking), github.com/SkillCorner/opendata, MIT licence. Credit to SkillCorner.</span>
+  <span>Built for the SkillCorner × PySport Analytics Cup (research track).</span>
+</footer>
+
+<script src="assets/model.js"></script>
+<script src="data/index.js"></script>
+<script>
+(() => {
+  const IX = window.DSV && window.DSV.index;
+  if (!IX) return;
+  const link = (m, f, p, s) => `explorer.html#m=${m}` + (f != null ? `&f=${f}&p=${p}` : "") + (s ? `&s=${s}` : "");
+  const box = document.getElementById("stories");
+  (IX.stories || []).forEach((s) => {
+    const a = document.createElement("a"); a.className = "story"; a.href = link(s.match_id, s.frame, s.possession_id, s.key);
+    const mm = IX.matches.find((x) => x.id === s.match_id);
+    a.innerHTML = "<b></b><span></span><span class='tag'></span>";
+    a.children[0].textContent = s.title; a.children[1].textContent = s.blurb;
+    a.children[2].textContent = mm ? `${mm.home_short} v ${mm.away_short}` : "";
+    box.appendChild(a);
+  });
+  if (!box.children.length) box.closest("section").hidden = true;
+  const body = document.querySelector("#matches tbody");
+  IX.matches.forEach((m) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td class='clockc'></td><td><a></a></td><td class='num'></td><td class='num'></td><td class='num'></td>";
+    tr.children[0].textContent = m.date;
+    tr.children[1].firstChild.textContent = `${m.home} v ${m.away}`; tr.children[1].firstChild.href = link(m.id);
+    tr.children[2].textContent = `${m.score[0] ?? ""}–${m.score[1] ?? ""}`;
+    tr.children[3].textContent = m.possessions; tr.children[4].textContent = `${m.mb} MB`;
+    tr.addEventListener("click", (e) => { if (e.target.tagName !== "A") location.href = link(m.id); });
+    body.appendChild(tr);
+  });
+})();
+</script>
+</body>
+</html>

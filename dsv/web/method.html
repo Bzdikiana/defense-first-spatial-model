@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Defensive Cover Works</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="index.html"><i></i>Defensive Cover</a>
+  <nav aria-label="Site">
+    <a href="index.html">Home</a>
+    <a href="explorer.html">Explorer</a>
+    <a href="method.html" aria-current="page">How it works</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <article class="prose">
+    <div class="eyebrow">Method, evidence and limits</div>
+    <h1>How it works</h1>
+    <p>The question is narrow on purpose: at a given moment, does the share of the dangerous space that the defense covers predict whether the attack gets a shot, beyond where the ball is? Everything below was fitted on the 20 SkillCorner open-data matches (A-League 2024/25, broadcast tracking at 10 frames a second) and tested on matches the model did not see.</p>
+
+    <h2>1. Who gets to each spot first</h2>
+    <p>For every 2 m cell of the pitch, a pitch-control model estimates which team would win the race to the ball there: each player's time to arrive from their position, running direction and top speed, against the time the ball takes to travel. The model is Spearman's, with its parameters fitted to 15,078 passes in these matches. On matches held out of the fit it predicts which team receives a pass better than the published defaults (log loss 0.224 against 0.262). Positions SkillCorner extrapolates for players off camera get extra uncertainty, and each player's top speed is measured from the tracking.</p>
+
+    <h2>2. How dangerous the ball's situation is</h2>
+    <p>Two danger maps say how valuable each spot is for the attack: the expected goals of a shot from there (fitted on the 524 shots in these matches) and expected threat (the chance a possession from there ends in a goal, also fitted here). A model of where the ball goes next, fitted on where possessions actually moved, weights each spot by how likely the ball is to reach it. Their sum is the <b>reachable danger</b>: how much the ball's situation threatens, whoever is defending.</p>
+
+    <h2>3. Cover</h2>
+    <p>The defense's <b>cover</b> is the share of that reachable danger in spots the defenders would reach first. Because pitch control adds up over players, cover splits exactly into each defender's share, which the explorer lists beside the pitch. The danger the defense does not cover is drawn on the pitch, or as hills in the 3D view.</p>
+
+    <h2>4. From cover to the chance of a shot</h2>
+    <p>The first version multiplied the two parts (reachable danger × uncovered share), as most space-value metrics do. A test declared in advance asked whether it predicts shots better than the ball's distance to goal. It did not. Fitted freely, the ball's situation weighs about 2.3 times as much as the defense's share, so a product, which forces equal weights, buries the defense. The fix keeps them apart:</p>
+    <div class="formula">logit P(shot within 5 s) = controls + f(ball's situation) + β · logit(cover)</div>
+    <p>f is a flexible description of where the ball is (distance and angle to goal, position, reachable danger under both maps); the controls are time in possession and defenders goal-side of the ball. A second model gives the cover a typical A-League defense holds in the same situation, so every moment can be compared with typical.</p>
+
+    <h2>5. How it was tested</h2>
+    <p>Every number is held out by match: the model is fitted on 19 matches and scored on the 20th, in turn. Intervals are 95% bootstraps over matches. A negative difference in log loss means adding cover improves prediction.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Does cover add to the ball's situation?</th><th>Held-out log loss difference [95%]</th></tr></thead>
+      <tbody>
+        <tr><td>Shot within 5 s, every moment (308,004)</td><td class="num">−0.0026 [−0.0035, −0.0017]</td></tr>
+        <tr><td>Shot within 3 s / within 10 s</td><td class="num">−0.0017 / −0.0032</td></tr>
+        <tr><td>Ball into the box within 5 s</td><td class="num">−0.0037 [−0.0051, −0.0023]</td></tr>
+        <tr><td>Shot in the possession, cover at the moment of peak danger</td><td class="num">−0.0054 [−0.0096, −0.0013]</td></tr>
+        <tr><td>Shot in the possession, cover averaged over the possession</td><td class="num">−0.0003 [−0.0021, +0.0016]</td></tr>
+        <tr><td>Shot within 5 s, also controlling for the phase of play at that moment</td><td class="num">−0.0014 [−0.0022, −0.0006]</td></tr>
+      </tbody>
+    </table></div>
+    <ul>
+      <li><b>Cover predicts shots at a given ball situation.</b> One unit more cover on the logit scale multiplies the odds of a shot in the next 5 s by 0.35.</li>
+      <li><b>At the critical moment, not on average.</b> Cover at the possession's most dangerous moment predicts a shot; averaged over the possession it carries nothing.</li>
+      <li><b>Partly what the phase of play already says.</b> SkillCorner's label of the phase at each moment (build-up, finishing, quick break…) already tells how set the defense is; controlling for it halves cover's contribution, and the rest remains.</li>
+      <li><b>In shots.</b> In the final third, a defense at the lower quartile of cover for the situation faces an 11.8% chance of a shot in the next 5 s, one at the upper quartile 7.5%. Held for a whole match that would be about 3.6 of the 13 shots a team concedes: a ceiling, since no defense sits at one quartile all match, and an association, not an experiment.</li>
+    </ul>
+
+    <h2>6. Critical moments</h2>
+    <p>For each moment the model gives the chance of a shot with the cover the defense held and with the cover a typical defense holds there. Each possession's largest gap is a candidate; the ten largest per defense are its critical moments. On held-out matches a shot followed 33% of them, against 28% expected from the ball's situation alone (+5.3 points [+0.6, +10.8]). A listed moment says the cover was thin, not who was at fault or what else was possible.</p>
+
+    <h2>7. Presses</h2>
+    <p>SkillCorner records 14,872 on-ball engagements in these matches. Each is measured 3 s after the decision to press against typical play from the same situation, split into its effect on the ball (forced back, won, cleared) and on the shape (space opened behind).</p>
+    <ul>
+      <li>The grades agree with SkillCorner's own outcome flags: a press flagged as beaten costs 13.1 shots per 100 [9.4, 16.7], one that reduced the danger saves 5.1, one that forced the ball back 1.6.</li>
+      <li>Counting both directions over 15 s, a press in the opponent's third wins the pressing team about one extra shot per 170 presses, and the net cannot be told apart from zero. The losses come from the own third.</li>
+      <li>Players' values sort mostly by role: centre-backs press as the last defender, so a lost duel is a chance at goal. Within a position, a player's two halves of presses barely agree (0.10), so 20 matches cannot rank individual pressers.</li>
+    </ul>
+
+    <h2>8. What the explorer computes</h2>
+    <p>The explorer recomputes pitch control, cover, typical cover and the chance of a shot in your browser from the tracking and the fitted constants, the same model as the Python package. Open <a href="explorer.html#selftest=all">explorer.html#selftest=all</a> to check it against the Python values for every match. That is also what makes the "what if" possible: drag a player or the ball and the numbers respond. Nobody else moves when you do, so a what-if says what the model makes of that shape, not what would have happened.</p>
+
+    <h2>9. Limits</h2>
+    <ul>
+      <li>Broadcast tracking: players off camera are extrapolated by SkillCorner (drawn hollow), which matters most far from the ball.</li>
+      <li>20 matches is enough for the main effect, not for individual players or a ranking of teams (a team's cover in alternate matches correlates only +0.18 [−0.39, +0.66]).</li>
+      <li>Every comparison with "typical" is observational: defenses that hold more cover may differ in ways the model does not describe.</li>
+      <li>Shots are the currency. Territory, tiring an opponent or the value of the ball won after a press are not counted.</li>
+    </ul>
+
+    <h2>Glossary</h2>
+    <ul>
+      <li><b>Reachable danger:</b> how threatening the places the ball can reach next are (in xG or xT).</li>
+      <li><b>Cover:</b> the share of that danger the defense would reach first.</li>
+      <li><b>Typical cover:</b> the cover an average A-League defense holds with the ball in the same situation.</li>
+      <li><b>Chance of a shot:</b> the two-part model's probability that the attack shoots within the next 5 seconds.</li>
+      <li><b>Critical moment:</b> where the cover held raised the chance of a shot most above what typical cover would give.</li>
+    </ul>
+  </article>
+</main>
+
+<footer class="site-foot">
+  <span>Data: SkillCorner open data (A-League 2024/25, broadcast tracking), github.com/SkillCorner/opendata, MIT licence. Credit to SkillCorner.</span>
+  <span>Code and full reports: the dsv package and its reports folder (w2 to w8).</span>
+</footer>
+</body>
+</html>

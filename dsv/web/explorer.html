@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defensive Cover Explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="index.html"><i></i>Defensive Cover</a>
+  <nav aria-label="Site">
+    <a href="index.html">Home</a>
+    <a href="explorer.html" aria-current="page">Explorer</a>
+    <a href="method.html">How it works</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <h1 class="scoreline" id="scoreline">Loading…</h1>
+  <section class="matchbar" aria-label="Choose a match">
+    <label>Match <select id="match"></select></label>
+    <label>Go to <input type="text" id="goto" inputmode="numeric" placeholder="52:55" size="6" aria-label="Go to match clock, minutes:seconds"></label>
+    <label>Story <select id="story"><option value="">Start from a story…</option></select></label>
+  </section>
+
+  <section class="strip" aria-label="The whole match">
+    <div class="stripbox"><canvas id="strip" role="img" aria-label="Chance of a shot through the whole match; click to jump"></canvas></div>
+    <div class="stripkey">
+      <span id="sk-top"></span><span id="sk-bot"></span>
+      <span>● goal · ◆ shot · ○ critical moment · click or drag to jump anywhere</span>
+    </div>
+  </section>
+
+  <div class="desk">
+    <section class="stage" aria-label="Replay">
+      <div class="context">
+        <span class="teams" id="teams"></span>
+        <span class="meta" id="pmeta"></span>
+      </div>
+      <p class="blurb" id="blurb"></p>
+      <div class="pitchbox">
+        <canvas id="pitch" role="img" aria-label="Pitch at the current moment" tabindex="0"></canvas>
+        <div class="loading" id="loading">Loading…</div>
+      </div>
+      <p class="hint"><span id="hint"></span>
+        <button class="iconbtn" id="reset" type="button" hidden>Put everyone back</button>
+        <label class="check" id="still-wrap" hidden><input type="checkbox" id="still"> Moved players stand still</label>
+        <button class="iconbtn" id="copy" type="button">Copy link to this moment</button>
+      </p>
+      <div class="legend">
+        <span><i class="dot att"></i><span id="lg-att">Attack</span></span>
+        <span><i class="dot def"></i><span id="lg-def">Defense</span></span>
+        <span><i class="dot ball"></i>Ball</span>
+        <span><i class="dot hollow"></i>Off camera (position extrapolated)</span>
+        <span id="lg-layer"><i class="ramp"></i>Danger left open</span>
+      </div>
+      <div class="controls">
+        <div class="ctl">
+          <button class="play" id="play" type="button">Play</button>
+          <button class="iconbtn" id="back" type="button" aria-label="Back one moment">◀</button>
+          <button class="iconbtn" id="fwd" type="button" aria-label="Forward one moment">▶</button>
+          <span class="clock" id="clock">–</span>
+        </div>
+        <div class="ctl"><span class="seglabel">Speed</span>
+          <div class="seg" id="speed" role="group" aria-label="Speed">
+            <button type="button" data-v="0.5">½×</button><button type="button" data-v="1" aria-pressed="true">1×</button><button type="button" data-v="2">2×</button>
+          </div>
+        </div>
+        <div class="ctl"><span class="seglabel">View</span>
+          <div class="seg" id="view" role="group" aria-label="View">
+            <button type="button" data-v="2d" aria-pressed="true">2D</button><button type="button" data-v="3d">3D terrain</button>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="ctl"><span class="seglabel">Layer</span>
+          <div class="seg" id="layer" role="group" aria-label="Layer">
+            <button type="button" data-v="field" aria-pressed="true">Open danger</button>
+            <button type="button" data-v="zones">18 zones</button>
+            <button type="button" data-v="pc">Who controls space</button>
+            <button type="button" data-v="none">Off</button>
+          </div>
+        </div>
+        <div class="ctl"><span class="seglabel">Danger map</span>
+          <div class="seg" id="map" role="group" aria-label="Danger map">
+            <button type="button" data-v="xg" aria-pressed="true">Shooting (xG)</button>
+            <button type="button" data-v="xt">Possession value (xT)</button>
+          </div>
+        </div>
+      </div>
+      <div class="timeline">
+        <div class="tlbox"><canvas id="tl" role="img" aria-label="This possession: chance of a shot and the defense's cover"></canvas></div>
+        <div class="tlkey">
+          <span><i style="background: var(--heat)"></i>Chance of a shot in 5 s</span>
+          <span><i style="background: var(--def)"></i>Cover</span>
+          <span><i style="background: var(--muted)"></i>Typical cover here</span>
+          <span>▲ press · ◆ shot · | ball received · ○ critical moment</span>
+        </div>
+        <div class="eventnow" id="eventnow"></div>
+      </div>
+    </section>
+
+    <aside class="readouts" aria-label="Live readouts">
+      <div class="gauge">
+        <span class="label">Chance of a shot in the next 5 s</span>
+        <span class="big" id="pshot">–</span>
+        <span class="sub" id="pshot-sub">Where the ball is, plus how much of the danger the defense covers</span>
+      </div>
+      <div class="whatif" id="whatif" hidden>
+        <span class="head">What if</span>
+        <div class="rows">
+          <div class="row"><span>Chance of a shot</span><span class="v" id="wi-p"></span></div>
+          <div class="row"><span>Cover</span><span class="v" id="wi-c"></span></div>
+          <div class="row"><span>Typical cover for this ball position</span><span class="v" id="wi-t"></span></div>
+        </div>
+        <p class="note">Nobody else reacts to your change, and moved players keep their run unless you tick "stand still". Read it as what the model makes of this shape, not a verdict on a player: in a match the team-mates would have moved too.</p>
+      </div>
+      <div class="gauge">
+        <span class="label">Defense's cover of the danger the ball can reach</span>
+        <div class="meter" aria-hidden="true"><div class="fill" id="cover-fill"></div><div class="mark" id="cover-mark"></div></div>
+        <div class="rows">
+          <div class="row"><span>Cover</span><span class="v" id="cover"></span></div>
+          <div class="row"><span>Typical A-League defense here</span><span class="v" id="tcover"></span></div>
+        </div>
+      </div>
+      <div class="rows">
+        <div class="row"><span>Reachable danger (ball situation)</span><span class="v" id="rd"></span></div>
+        <div class="row"><span>Danger left open</span><span class="v" id="tc"></span></div>
+        <div class="row"><span>Defenders goal-side of the ball</span><span class="v" id="dgs"></span></div>
+      </div>
+      <div class="divider"></div>
+      <span class="label muted" style="font-size: 13px">Who holds the cover (share of the reachable shooting danger each defender would reach first)</span>
+      <div class="holders" id="holders"></div>
+      <p class="note" id="holders-note"></p>
+    </aside>
+  </div>
+
+  <section class="lists">
+    <div class="panel">
+      <div class="head"><h2>Critical moments</h2><span class="note">Where thin cover raised the chance of a shot most</span></div>
+      <div id="moments"></div>
+    </div>
+    <div class="panel">
+      <div class="head"><h2>Possessions</h2>
+        <span class="ctl">
+          <select id="pfilter" aria-label="Which possessions">
+            <option value="all">All possessions</option>
+            <option value="shot">Ending in a shot</option>
+            <option value="goal">Goals</option>
+            <option value="danger">Peak shot chance above 20%</option>
+          </select>
+          <select id="pteam" aria-label="Which team attacking"></select>
+        </span>
+      </div>
+      <div class="scroll"><table class="list" id="plist"><thead><tr><th>Clock</th><th>Attacking</th><th>Phases</th><th class="num">Length</th><th class="num">Peak shot chance</th><th>Outcome</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+  <pre id="selftest" hidden></pre>
+</main>
+
+<footer class="site-foot">
+  <span>Data: SkillCorner open data (A-League 2024/25), broadcast tracking; credit to SkillCorner. Model: the dsv Python package, with every constant fitted to these 20 matches.</span>
+  <span>Attack always plays left to right on the pitch. Keys: space play/pause, ← → one moment, PageUp/PageDown previous/next possession.</span>
+</footer>
+
+<script src="assets/model.js"></script>
+<script src="data/index.js"></script>
+<script src="assets/explorer.js"></script>
+</body>
+</html>

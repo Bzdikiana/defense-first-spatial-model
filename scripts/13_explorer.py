@@ -1,26 +1,14 @@
 """
-The possession explorer: an interactive replay with the defense's open danger
-drawn as a continuous field, as terrain in 3D or summed into the 18 classic
-zones, the cover against a typical defense, the chance of a shot in the next
-5 s (two-part model) and each defender's share of the cover.
+The five story possessions (a goal, a beaten press that leads to a shot, a
+defense that holds under high danger, a press that forces the ball back, a
+counter-attack), computed 5 times a second with pre-rendered fields of the
+danger left open, for the GIF replays of scripts/14_animate.py.
 
-The page recomputes pitch control, cover and the chance of a shot in the
-browser from the tracking positions and the fitted constants, so a player
-can be dragged to ask the model "what if"; the values computed here are
-shipped beside them as a check (open the page with #selftest).
+Writes data/derived/explorer.json. The interactive website that replaced the
+single-page explorer is built by scripts/18_site.py (dsv.website), which uses
+`pick` from here to choose its stories.
 
-Two sets of possessions:
-- five stories (a goal, a beaten press that leads to a shot, a defense that
-  holds under high danger, a press that forces the ball back, a
-  counter-attack), and
-- the critical moments of one match (scripts/16_moments.py): the ten moments
-  per defense where it left the most open against typical cover.
-
-Writes explorer/build/possession_explorer.html (the page in
-explorer/template.html with the data inlined) and data/derived/explorer.json
-(the stories, with pre-rendered fields, for scripts/14_animate.py).
-
-Needs the outputs of scripts 06, 07, 12 and 16. About 10 minutes.
+Needs the outputs of scripts 06, 07 and 12. About 5 minutes.
 """
 from __future__ import annotations
 
@@ -40,7 +28,6 @@ from dsv import data as D, defense as DF, pitchcontrol as PC, threat as T, value
 
 DATA_DIR = Path(os.environ.get("DSV_DATA_DIR", ROOT / "data"))
 DERIVED = DATA_DIR / "derived"
-OUT_DIR = ROOT / "explorer" / "build"
 FPS, STEP = 10.0, 2
 WINDOW_S = 20.0           # at most this much of a possession, ending at the shot or the end
 MOMENT_BEFORE_S, MOMENT_AFTER_S = 8.0, 6.0
@@ -116,30 +103,6 @@ def pick(poss, pr, f):
     return picks
 
 
-def moment_picks(match_id):
-    """The listed critical moments of one match (scripts/16_moments.py)."""
-    path = DERIVED / "critical_moments.csv"
-    if not path.exists():
-        print("no data/derived/critical_moments.csv (run scripts/16_moments.py): moments left out", flush=True)
-        return []
-    m = pd.read_csv(path)
-    m = m[m["match_id"] == match_id].sort_values(["defending_team", "rank"])
-    picks = []
-    for _, r in m.iterrows():
-        after = ("a shot followed within 5 s" if r["shot_within_5s"] else
-                 "a shot came later in the possession" if bool(r["possession_shot"]) else "no shot followed")
-        after += ", and a goal" if bool(r["possession_goal"]) else ""
-        picks.append(dict(
-            match_id=int(r["match_id"]), possession_id=int(r["possession_id"]), kind="moment",
-            key=f"m{int(r['possession_id'])}", title=f"{r['clock']} {r['where']}", moment_frame=int(r["frame"]),
-            blurb=(f"{r['defending_team']} defending, moment {int(r['rank'])} of its ten: cover {r['cover']:.0%} where "
-                   f"{r['typical_cover']:.0%} is typical, so the chance of a shot was {r['p_shot']:.0%} against "
-                   f"{r['p_typical']:.0%} with typical cover; {after}."),
-            moment=dict(rank=int(r["rank"]), clock=r["clock"], where=r["where"], defending=r["defending_team"],
-                        excess=float(r["excess"]), shot_within_5s=bool(r["shot_within_5s"]))))
-    return picks
-
-
 # --------------------------------------------------------------------------- #
 # Per-frame computation
 # --------------------------------------------------------------------------- #
@@ -179,14 +142,6 @@ def match_context(mid, vt, model_t):
 
 def grid_key(L, W):
     return f"{L:g}x{W:g}"
-
-
-def grid_payload(grid, L, W, xg_fn, model_t):
-    """The two danger maps on the model grid, cells in the attacking frame
-    (row 0 at y = -W/2, column 0 at the own goal)."""
-    c = grid.cells
-    return dict(gx=len(grid.xs), gy=len(grid.ys),
-                xg=b64f(xg_fn(c, L, W)), xt=b64f(V.zone_value_at(model_t.xt, c[:, 0] / L + 0.5, c[:, 1] / W + 0.5)))
 
 
 def window(pk, p):
@@ -333,20 +288,7 @@ def dumps(obj):
     return json.dumps(obj, separators=(",", ":"), default=lambda o: o.item() if hasattr(o, "item") else str(o))
 
 
-def write_page(js):
-    tpl = (ROOT / "explorer" / "template.html").read_text(encoding="utf-8")
-    page = ('<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            + tpl.replace("/*__DATA__*/null", js.replace("</", "<\\/")))
-    (OUT_DIR / "possession_explorer.html").write_text(page, encoding="utf-8")
-    print(f"{len(js) / 1e6:.1f} MB of data; wrote {OUT_DIR / 'possession_explorer.html'}", flush=True)
-
-
 def main():
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    cache = DERIVED / "explorer_page.json"
-    if "--template-only" in sys.argv:       # re-inline the cached data after editing explorer/template.html
-        return write_page(cache.read_text(encoding="utf-8"))
     model_t = T.ThreatModel()
     frames, poss_all = s07.load_frames(), pd.read_csv(DERIVED / "threat_possessions.csv")
     f = DF.shot_frames(frames, poss_all, FPS)
@@ -355,38 +297,21 @@ def main():
     pr = pd.read_csv(DERIVED / "press_values.csv")
     grades = {(int(m), str(e)): (v, b, sh) for m, e, v, b, sh in
               zip(pr["match_id"], pr["event_id"], pr["value"], pr["ball_part"], pr["shape_part"])}
-    picks = pick(poss_all, pr, f) + moment_picks(FOCAL)
+    picks = pick(poss_all, pr, f)
     print([(p["key"], p["match_id"], p["possession_id"]) for p in picks], flush=True)
     vt = PC.vmax_table(pd.read_csv(DERIVED / "v95_by_player_half.csv"))
     xg_fn = s06.comparisons().values["xg_here"]
-
-    pages, legacy, grids, moment_match = {}, {}, {}, None
+    legacy = {}
     for mid in dict.fromkeys(p["match_id"] for p in picks):       # one match in memory at a time
         ctx = match_context(mid, vt, model_t)
-        meta = ctx["meta"]
-        grids.setdefault(grid_key(meta.pitch_length, meta.pitch_width),
-                         grid_payload(ctx["grid"], meta.pitch_length, meta.pitch_width, xg_fn, model_t))
-        if mid == FOCAL:
-            moment_match = f"{meta.home_name} v {meta.away_name}"
         for pk in (p for p in picks if p["match_id"] == mid):
-            pages[pk["key"]], legacy[pk["key"]] = possession_payload(pk, ctx, xg_fn, model, typical, model_t, grades)
-            print(f"  {pk['key']}: {len(pages[pk['key']]['frames']['t'])} frames", flush=True)
+            legacy[pk["key"]] = possession_payload(pk, ctx, xg_fn, model, typical, model_t, grades)[1]
+            print(f"  {pk['key']}: {len(legacy[pk['key']]['frames']['t'])} frames", flush=True)
         del ctx
-    prm, tr = model_t.params, model_t.transition
-    constants = dict(
-        cover_coef=model.cover_effect, horizon_s=5, goal_x=model.length / 2, eps=DF.EPS, moment_match=moment_match,
-        pc=dict(t_react=prm.t_react, sigma=prm.sigma, sigma_extrap=prm.sigma_extrap or prm.sigma, lam=prm.lam,
-                lam_gk_mult=prm.lam_gk_mult, ball_speed=prm.ball_speed, dt=prm.dt, t_max=prm.t_max, tol=prm.tol,
-                lead=3.5, check_every=4),
-        transition=dict(weights=list(tr.weights), mu_x=list(tr.mu_x), sx=list(tr.sx), sy=list(tr.sy)),
-        two_part=list(model.coef), typical=list(typical.coef))
-    order = [p["key"] for p in picks]
     (DERIVED / "explorer.json").write_text(dumps(dict(
         model=dict(cover_coef=model.cover_effect, horizon_s=5),
-        possessions=[legacy[k] for k in order if legacy[k]["kind"] == "story"])), encoding="utf-8")
-    js = dumps(dict(model=constants, grids=grids, possessions=[pages[k] for k in order]))
-    cache.write_text(js, encoding="utf-8")
-    write_page(js)
+        possessions=[legacy[p["key"]] for p in picks])), encoding="utf-8")
+    print(f"wrote {DERIVED / 'explorer.json'}", flush=True)
 
 
 if __name__ == "__main__":

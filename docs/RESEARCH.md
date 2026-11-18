@@ -299,31 +299,39 @@ matches, so scoring one of them is in-sample (the held-out lists are in
 `data/derived/critical_moments.csv`); on other SkillCorner matches "typical" means a typical
 A-League defense.
 
-## Interactive explorer and animations
+## The website
 
-`scripts/13_explorer.py` builds one self-contained page
-(`explorer/build/possession_explorer.html`, about 1.3 MB, no server needed) from
-`explorer/template.html`:
+`python -m dsv site` (or `scripts/18_site.py`, which adds five stories) builds a static
+website, `website/` plus `website.zip` (about 45 MB, 33 MB zipped), that opens from disk
+with no server: a home page, the explorer and a plain-language method page
+(`dsv/web/` holds the pages and scripts, `dsv.website` the builder).
 
-- **Replays.** Five stories (a goal, a beaten press, a defense that holds, a press that
-  works, a counter-attack) and the 20 critical moments of one match, each opening on its
-  moment. The danger left open is drawn as a continuous field, summed into the 18 classic
-  zones (same total), or raised into terrain in a 3D view that can be turned; beside it the
-  cover against a typical defense, the chance of a shot and each defender's share.
-- **What if.** The page recomputes pitch control, cover and the chance of a shot in the
-  browser from the tracking positions and the fitted constants, so any player can be
-  dragged and the numbers respond. Moved players keep their velocity and nobody else
-  reacts, so it shows what the model makes of a shape; it is not a grade for a player (the
-  same reason the held-position counterfactual is not used to grade presses).
-- **Checked against the package.** Opening the page with `#selftest` recomputes every
-  frame and compares it with the values shipped from Python: over the 1,387 frames of the
-  25 possessions the largest difference is 0.0003 in cover and 0.0004 in the chance of a
-  shot (positions are shipped to the centimetre), about 20 ms a frame.
-- **Links.** `#p=<key>&t=<seconds>&view=3d&map=xt&layer=zones` opens a possession in a
-  given state.
+- **Any match, any moment.** Every possession of every match, five moments a second, is
+  shipped compactly (about 2.3 MB per match, loaded only when the match is opened). A strip
+  of the whole match shows each team's chance of a shot over time with shots, goals and
+  critical moments; click to jump. Possessions and critical moments are listed and
+  filterable; `Go to 52:55` jumps by clock.
+- **The model in the browser.** Pitch control, cover, typical cover and the chance of a shot
+  are recomputed from the tracking and the fitted constants (`dsv/web/assets/model.js`,
+  about 20 ms a moment), so any player or the ball can be dragged and the numbers respond.
+  Nobody else reacts and moved players keep their run unless "stand still" is ticked: a
+  what-if shows what the model makes of a shape, not what would have happened (the same
+  reason the held-position counterfactual is not used to grade presses).
+- **Views.** The danger left open as a continuous field, summed into the 18 classic zones
+  (same total), or raised into terrain in a 3D view that can be turned; who controls space;
+  xG or xT danger; each defender's share of the cover; press grades on the timeline.
+- **Checked against the package.** `explorer.html#selftest=all` recomputes 60 moments per
+  match and compares them with the pipeline's values: over the 20 matches the chance of a
+  shot agrees within 0.0005 and cover typically within 0.0002 (worst 0.0035 for the xG map,
+  0.016 for xT).
+- **Links.** The address carries the state, e.g.
+  `explorer.html#m=1925299&f=35002&p=131&view=3d&mv=<player id>:<x>:<y>&b=<x>:<y>`.
+- **Other matches.** `python -m dsv site --matches <ids> --download` computes any SkillCorner
+  match from scratch (a few minutes each); the 20 open-data matches reuse the cache of
+  `scripts/06_threat.py`.
 
-`scripts/14_animate.py` renders the five stories as GIFs (`figs/w8_*.gif`) from
-`data/derived/explorer.json`.
+`scripts/13_explorer.py` keeps the five stories' data (`data/derived/explorer.json`), from
+which `scripts/14_animate.py` renders the GIFs (`figs/w8_*.gif`).
 
 **Continuous or discrete?** Time is continuous (every number recomputed five times a
 second; possession summaries take the moment of peak danger). Space is a continuous field
@@ -371,11 +379,12 @@ py scripts/07_validation.py         # the pre-declared test -> reports/w5_valida
 py scripts/08_two_part.py           # ball situation + cover, ~25 min -> reports/w6_two_part.md
 py scripts/11_attribution.py        # who loses the cover -> reports/w6_attribution.md
 py scripts/12_pressing.py           # what did each press do? ~15 min -> reports/w7_pressing.md
-py scripts/13_explorer.py           # interactive explorer, ~10 min (run 16 first to include the critical moments)
+py scripts/13_explorer.py           # the five stories' data for the GIFs, ~5 min
 py scripts/14_animate.py            # GIF replays -> figs/w8_*.gif
 py scripts/15_press_payoff.py       # what a press wins, both directions, ~20 min -> reports/w8_press_payoff.md
 py scripts/16_moments.py            # critical moments per match, ~4 min -> reports/w8_moments.md
 py scripts/17_robustness.py         # horizons, effect size, team trait, ~30 min -> reports/w8_robustness.md
+py scripts/18_site.py               # the website, ~4 min -> website/ and website.zip
 py -m pytest
 ```
 
@@ -391,6 +400,7 @@ py -m pytest
 | `dsv/defense.py` | the two-part model (ball situation + cover), typical cover, shots prevented, critical moments, moments of peak danger |
 | `dsv/attribution.py` | each defender's share of the cover, blame, leave-one-out |
 | `dsv/counterfactual.py` | what a press did vs typical play (on the ball, in the shape); shots within a window, both directions; held-position comparison |
-| `dsv/score.py`, `dsv/__main__.py` | score a match with the shipped constants; `python -m dsv score <match_id>` |
+| `dsv/score.py`, `dsv/__main__.py` | score a match with the shipped constants; `python -m dsv score <match_id>`, `python -m dsv site` |
+| `dsv/website.py`, `dsv/web/` | the website: builder, pages, the model in JavaScript |
 | `dsv/metrics.py`, `dsv/viz.py` | scores and plots |
-| `scripts/` | the pipeline, `explorer/` the interactive page, `reports/` and `figs/` the outputs |
+| `scripts/` | the pipeline, `reports/` and `figs/` the outputs |

@@ -5,3 +5,7 @@ __pycache__/
 *.egg-info/
 .ipynb_checkpoints/
 .pytest_cache/
+
+# the built website (python -m dsv site / scripts/18_site.py)
+website/
+website.zip
