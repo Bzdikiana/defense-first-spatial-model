@@ -57,3 +57,16 @@ def test_horizon_value_and_frame_targets():
     # frame 90 -> frame 120 is in play but missing from the table: NaN; frame 100 -> shot at 125: 1
     assert t.iloc[:3].tolist() == pytest.approx([0.2, 0.3, 0.0])
     assert np.isnan(t.iloc[3]) and t.iloc[4] == 1.0
+
+
+def test_shots_within_counts_own_and_opponent_shots_in_the_window():
+    import pandas as pd
+    from dsv import counterfactual as CF
+    shots = pd.DataFrame({"match_id": [1, 1, 1, 2], "team_id": [10, 20, 10, 10], "frame": [100, 150, 400, 120]})
+    mid, tid, fr = [1, 1, 1, 1, 2, 2], [10, 10, 10, 20, 10, 20], [0, 100, 260, 0, 0, 0]
+    own = CF.shots_within(mid, tid, fr, shots, 150)
+    #  team 10 shoots at 100 and 400: within (0, 150]; not within (100, 250] (the shot at 100 is excluded);
+    #  within (260, 410]. Team 20 shoots at 150. Match 2: team 10 at 120, team 20 never.
+    assert own.tolist() == [True, False, True, True, True, False]
+    opp = CF.shots_within(mid, tid, fr, shots, 150, by_opponent=True)
+    assert opp.tolist() == [True, True, False, True, False, True]

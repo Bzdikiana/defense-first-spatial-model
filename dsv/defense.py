@@ -139,7 +139,13 @@ def shots_prevented(model: TwoPartModel, typical: TypicalCover, df: pd.DataFrame
     gives P(shot within `horizon_s`); dividing by the horizon turns it into a
     rate per second, and each frame stands for `frame_dt` seconds, so sums
     over frames approximate shots. The approximation holds while the
-    probabilities are small, as they are for nearly all frames."""
+    probabilities are small, as they are for nearly all frames.
+
+    Zero is not the average defense: in the model a lapse below typical
+    cover costs more shots than the same surplus saves, so a defense that
+    swings around typical sums to less than zero. On the open data the
+    average team-match is `OPEN_DATA_MEAN_SHOTS_PREVENTED`; compare with
+    that (reports/w8_robustness.md)."""
     p_typ = model.predict(df, cover=typical.predict(df))
     p_act = model.predict(df)
     return (p_typ - p_act) * frame_dt / horizon_s
@@ -168,6 +174,33 @@ def shot_frames(frames: pd.DataFrame, possessions: pd.DataFrame, fps: float, hor
         box_next[idx] = (c[hi] - c[np.arange(len(idx)) + 1]) > 0
     f["box_next"] = box_next
     return f
+
+
+# --------------------------------------------------------------------------- #
+# Critical moments
+# --------------------------------------------------------------------------- #
+def critical_moments(frames: pd.DataFrame, model: "TwoPartModel", typical: "TypicalCover",
+                     top: Optional[int] = 10, by: Sequence[str] = ("match_id", "attacking_team_id")) -> pd.DataFrame:
+    """The moments where the defense left the most open, compared with a
+    typical defense in the same situation. Per frame,
+
+        excess = P(shot soon | ball, actual cover) - P(shot soon | ball, typical cover)
+
+    and each possession contributes its frame of greatest excess. Returns
+    the `top` such moments per group of `by` (default: per match and
+    attacking team, i.e. per defense; None keeps every possession), sorted
+    by excess, with the frame's columns plus typical_cover, p_shot,
+    p_typical and excess."""
+    f = frames.copy()
+    f["typical_cover"] = typical.predict(f)
+    f["p_shot"] = model.predict(f)
+    f["p_typical"] = model.predict(f, cover=f["typical_cover"].to_numpy())
+    f["excess"] = f["p_shot"] - f["p_typical"]
+    worst = f.loc[f.groupby(["match_id", "possession_id"])["excess"].idxmax()]
+    worst = worst.sort_values("excess", ascending=False)
+    if top is not None:
+        worst = worst.groupby(list(by), sort=False).head(top)
+    return worst.reset_index(drop=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -246,8 +279,9 @@ def reachable_danger(ball_x, ball_y, cells_att: np.ndarray, values: np.ndarray, 
 
 
 __all__ = ["add_cover_columns", "shot_frames", "ball_features", "design", "TwoPartModel", "fit_two_part", "TypicalCover",
-           "fit_typical_cover", "shots_prevented", "possession_moments", "possession_design",
-           "reachable_danger", "logit", "OPEN_DATA_TWO_PART", "OPEN_DATA_TYPICAL_COVER"]
+           "fit_typical_cover", "shots_prevented", "critical_moments", "possession_moments", "possession_design",
+           "reachable_danger", "logit", "OPEN_DATA_TWO_PART", "OPEN_DATA_TYPICAL_COVER",
+           "OPEN_DATA_MEAN_SHOTS_PREVENTED"]
 
 
 # --------------------------------------------------------------------------- #
@@ -271,3 +305,7 @@ OPEN_DATA_TYPICAL_COVER = TypicalCover(coef=np.array([
     0.009157879228563568, -0.04735357673806021, -0.34480319645599833, 1.317441408345691,
     -0.11416817528326369,
 ]), cover_col="cover_xg_here")
+# Mean of `shots_prevented` summed over a team's match, across the 40
+# team-matches, each scored by models fitted without that match
+# (scripts/17_robustness.py). The reference point for a match total.
+OPEN_DATA_MEAN_SHOTS_PREVENTED = -0.79

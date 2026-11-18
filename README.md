@@ -60,6 +60,9 @@ match-bootstrap intervals.
   outcome flags: a beaten press costs 13.1 shots per 100 [9.4, 16.7], presses that reduce
   the danger save 5.1 and presses that force the ball back 1.6. Three in four presses
   leave the attack worse off than typical; the losses come from the own third.
+- **Critical moments.** The ten moments per match where each defense left the most open
+  were followed by a shot 33% of the time on held-out matches, against 28% expected from the
+  ball's situation alone (+5.3 points [+0.6, +10.8]).
 - **What does not work yet.** Blaming the individual presser by lost cover does not single
   out beaten presses (AUC 0.54), and players' pressing values are not stable within a
   position over 20 matches (split-half 0.10). Role, not individual skill, is what the data
@@ -73,7 +76,8 @@ The defense's cover of reachable danger predicts shots on held-out matches once 
 apart from where the ball is. Multiplying the two, as most space-value metrics do, hid it:
 a lesson for anyone ranking or optimizing defenses with threat-weighted pitch control. The
 package ships every model fitted to the open data so others can score their own
-situations, and an interactive replay shows the measure moving through possessions. Next:
+situations, and an interactive explorer recomputes it in the browser as you drag a
+defender. Next:
 more matches per player, to see whether individual defending skill becomes measurable.
 
 ## Run it
@@ -91,7 +95,8 @@ jupyter notebook submission.ipynb
 [SkillCorner open data](https://github.com/SkillCorner/opendata) and replays a possession
 through the whole model in a few minutes, using the constants shipped in `dsv`. The
 20-match analysis (about three hours) is `python scripts/00_fetch_data.py` followed by
-scripts `01` to `14`, each writing a report to [`reports/`](reports). Commands, every model
+scripts `01` to `17`, each writing a report to [`reports/`](reports). `python -m dsv score
+<match_id>` scores any open-data match and lists its critical moments. Commands, every model
 and its validation, and notes on the open data: [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Repository

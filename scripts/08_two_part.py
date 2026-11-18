@@ -440,8 +440,10 @@ def write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp):
     w("**Shots prevented** compares each defense with a typical A-League defense in the same situations: the "
       "model's shot chance with the cover a typical defense holds there, minus the chance with the actual "
       "cover, summed over the match (fitted without the match being scored). Positive: fewer shots than a "
-      "typical defense would have allowed. Per team and match "
-      "(`data/derived/shots_prevented_team_matches.csv`):\n")
+      "typical defense would have allowed. The average team-match is "
+      f"{sp['shots_prevented'].mean():+.2f}, not zero, because lapses below typical cover cost more than "
+      "surpluses save ([w8_robustness.md](w8_robustness.md), section 3): compare with the average. Per team and "
+      "match (`data/derived/shots_prevented_team_matches.csv`):\n")
     s = sp.sort_values("shots_prevented", ascending=False)
     w("| defending team | opponent | shots prevented | shots conceded |")
     w("|---|---|---|---|")

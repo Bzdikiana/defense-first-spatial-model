@@ -422,7 +422,8 @@ def write_report(pr, by_out, by_sub, by_zone, by_team, pl, rel, by_pos, held):
     _table(w, by_zone, "ball at the decision")
     w("\nThe own third dominates: a press there is a last line of defense, and its outcomes swing between a "
       "cleared ball and a shot. Far from goal the immediate danger is small either way; the main point of a "
-      "high press, winning the ball for your own attack, is not counted by a measure of danger conceded.\n")
+      "high press, winning the ball for your own attack, is not counted by a measure of danger conceded; "
+      "[w8_press_payoff.md](w8_press_payoff.md) follows every press in both directions.\n")
     w("## By team\n")
     w("| pressing team | matches | presses | on the ball | in the shape | total | total vs same type and zone |")
     w("|---|---|---|---|---|---|---|")

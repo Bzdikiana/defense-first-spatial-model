@@ -65,3 +65,24 @@ def test_reachable_danger_matches_frame_weights():
     out = DF.reachable_danger([20.0], [5.0], grid.cells, vals, 105, 68)
     a = np.exp(V.OPEN_DATA_TRANSITION.logpdf(20.0, 5.0, grid.cells[:, 0], grid.cells[:, 1], 52.5, 34))
     assert out[0] == pytest.approx((a * vals).sum() / a.sum())
+
+
+def test_critical_moments_one_per_possession_ranked_by_excess():
+    f = frames(600)
+    f["possession_id"] = np.arange(600) // 6          # 100 possessions of 6 frames
+    f["attacking_team_id"] = f["match_id"] % 2
+    m = DF.fit_two_part(f, f["y"])
+    typ = DF.fit_typical_cover(f)
+    every = DF.critical_moments(f, m, typ, top=None)
+    assert len(every) == f.groupby(["match_id", "possession_id"]).ngroups
+    assert every["excess"].is_monotonic_decreasing
+    assert np.allclose(every["excess"], every["p_shot"] - every["p_typical"])
+    # each possession's row is its frame of greatest excess
+    full = f.assign(excess=m.predict(f) - m.predict(f, cover=typ.predict(f)))
+    best = full.groupby(["match_id", "possession_id"])["excess"].max()
+    got = every.set_index(["match_id", "possession_id"])["excess"]
+    assert np.allclose(got.sort_index(), best.sort_index())
+    top = DF.critical_moments(f, m, typ, top=3)
+    assert top.groupby(["match_id", "attacking_team_id"]).size().max() <= 3
+    # less cover than typical gives positive excess
+    assert (every.loc[every["excess"] > 0, "cover"] < every.loc[every["excess"] > 0, "typical_cover"]).all()

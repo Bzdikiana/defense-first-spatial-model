@@ -206,13 +206,124 @@ the two-part model's chance of a shot ([w7_pressing.md](../reports/w7_pressing.m
   teammates who shifted to cover in place, so a presser who "holds" only duplicates their
   cover. It is computed and reported, not used as the grade.
 
+## What does a press win?
+
+The pressing grade counts only danger conceded, so it cannot see the point of a high press:
+winning the ball for your own attack. `scripts/15_press_payoff.py` follows every press in
+both directions with realized outcomes: within 15 s of the decision, did the team in
+possession shoot (**shots prevented**, against typical play from the same situation) and
+did the pressing team shoot (**shots created**)? ([w8_press_payoff.md](../reports/w8_press_payoff.md),
+`dsv.counterfactual.shots_within`.)
+
+| ball at the decision | presses | shots prevented | shots created | net, per 100 presses [95%] |
+|---|---|---|---|---|
+| high (opponent's third) | 3,832 | −0.69 | +0.58 [+0.02, +1.14] | −0.11 [−0.85, +0.62] |
+| middle third | 6,810 | +0.12 | +0.19 [−0.15, +0.54] | +0.31 [−0.66, +1.22] |
+| own third | 4,230 | −6.52 | +0.02 [−0.32, +0.43] | −6.50 [−9.98, −3.23] |
+
+- **A high press wins few shots.** About one extra shot per 170 presses, an interval that
+  excludes zero at 15 s but not at 10 s or 20 s, and it is offset by what the attack gains
+  when the press is played through. In 20 matches a high press cannot be told apart from
+  breaking even in shots.
+- **The realized counts agree with the model grade** in sign for every SkillCorner outcome
+  flag and for the own third, and are larger (a window five times as long).
+
+## Critical moments
+
+Cover matters at the moment of greatest danger, so `dsv.defense.critical_moments` lists,
+per match and defense, the moments where the defense left the most open compared with a
+typical defense in the same situation: each possession's moment of greatest
+*excess* = P(shot | ball, actual cover) − P(shot | ball, typical cover), the ten largest per
+defense ([w8_moments.md](../reports/w8_moments.md), `scripts/16_moments.py`, models fitted
+without the match listed).
+
+| moments | n | shot chance from the ball's situation alone | shot within 5 s, observed [95%] | difference [95%] |
+|---|---|---|---|---|
+| listed (ten per defense) | 400 | 27.9% | 33.2% [28.5%, 38.8%] | +5.3 pts [+0.6, +10.8] |
+| every other possession | 3,304 | 4.4% | 4.7% [3.9%, 5.5%] | +0.3 pts [−0.3, +0.9] |
+
+- **Shots do follow, narrowly.** At the listed moments shots came 5.3 points more often than
+  the ball's situation alone predicts (the same model without cover, held out), an interval
+  that just clears zero. Elsewhere the ball-only model is on target.
+- **The model's own figure runs high** (42.1% at the listed moments): they are chosen where
+  the model's two figures differ most, which is also where its error is largest. Use the
+  list to find moments, and the observed rate to judge them.
+
+## How big, how firm, whose trait
+
+Three follow-ups to the two-part model ([w8_robustness.md](../reports/w8_robustness.md),
+`scripts/17_robustness.py`).
+
+| adding cover to the ball's situation, moment level | held-out log loss difference [95%] |
+|---|---|
+| shot within 3 s | −0.0017 [−0.0023, −0.0010] |
+| shot within 5 s (the published test) | −0.0026 [−0.0035, −0.0017] |
+| shot within 10 s | −0.0032 [−0.0044, −0.0020] |
+| shot within 5 s, controlling for the phase of play at the moment itself | −0.0014 [−0.0022, −0.0006] |
+
+- **The window does not matter.** Cover helps at 3, 5 and 10 s.
+- **A stricter control halves it.** The published baseline knows the phase of play the
+  possession started in. With SkillCorner's phase label at the moment itself, which already
+  says how set the defense is, cover's contribution drops by about half and stays clear of
+  zero.
+- **Size in shots.** In the final third the model gives an 11.8% chance of a shot in the
+  next 5 s with lower-quartile cover for the situation and 7.5% with upper-quartile cover
+  (64% against 75% of the reachable danger covered at the median situation). Held all
+  match, that difference is about 3.6 shots of the 13.2 a team concedes. It is a ceiling
+  (no team sits at a quartile every moment) and an association, not an experiment.
+- **Zero is not the average defense.** The average team-match is −0.79 shots prevented
+  against "typical", although actual cover equals typical cover on average: in the model a
+  lapse below typical costs more shots than the same surplus saves. Compare a match total
+  with −0.79 (`DF.OPEN_DATA_MEAN_SHOTS_PREVENTED`), not with zero.
+- **Not yet a team trait.** A team's shots prevented in alternate matches correlate +0.18
+  [−0.39, +0.66] across the 12 teams with two or more matches, and shuffled team labels
+  spread the team means as widely 18% of the time. With one to seven matches per team the
+  table describes these matches; it does not rank the teams.
+
+## Score a match in one command
+
+```
+python -m dsv score 1925299 --out scored/
+```
+
+downloads the match if it is missing, scores every possession five times a second with the
+shipped constants and prints each defense's shots prevented and its ten critical moments
+(clock, where the ball was, cover against typical, shot chance against typical); `--out`
+writes the frame table and the moments as CSV. The same from Python:
+`dsv.score.score_match(match_id)` returns `frames`, `moments`, `possessions` and `meta`.
+On a laptop a match took about 2.5 minutes with `--step 5` (two moments a second) and up to
+about 11 at the default five a second; nearly all of it is pitch control. A match total of
+shots prevented is printed next to the open-data average (−0.79), which is the reference
+point, not zero. The shipped constants were fitted on the 20 open-data
+matches, so scoring one of them is in-sample (the held-out lists are in
+`data/derived/critical_moments.csv`); on other SkillCorner matches "typical" means a typical
+A-League defense.
+
 ## Interactive explorer and animations
 
-`scripts/13_explorer.py` builds an interactive replay of five possessions
-(`explorer/build/possession_explorer.html`): the danger left open as a continuous field or
-summed into the 18 classic zones (same total), pitch control, the cover against a typical
-defense, the chance of a shot and each defender's share of the cover, five times a second.
-`scripts/14_animate.py` renders the same replays as GIFs (`figs/w8_*.gif`).
+`scripts/13_explorer.py` builds one self-contained page
+(`explorer/build/possession_explorer.html`, about 1.3 MB, no server needed) from
+`explorer/template.html`:
+
+- **Replays.** Five stories (a goal, a beaten press, a defense that holds, a press that
+  works, a counter-attack) and the 20 critical moments of one match, each opening on its
+  moment. The danger left open is drawn as a continuous field, summed into the 18 classic
+  zones (same total), or raised into terrain in a 3D view that can be turned; beside it the
+  cover against a typical defense, the chance of a shot and each defender's share.
+- **What if.** The page recomputes pitch control, cover and the chance of a shot in the
+  browser from the tracking positions and the fitted constants, so any player can be
+  dragged and the numbers respond. Moved players keep their velocity and nobody else
+  reacts, so it shows what the model makes of a shape; it is not a grade for a player (the
+  same reason the held-position counterfactual is not used to grade presses).
+- **Checked against the package.** Opening the page with `#selftest` recomputes every
+  frame and compares it with the values shipped from Python: over the 1,387 frames of the
+  25 possessions the largest difference is 0.0003 in cover and 0.0004 in the chance of a
+  shot (positions are shipped to the centimetre), about 20 ms a frame.
+- **Links.** `#p=<key>&t=<seconds>&view=3d&map=xt&layer=zones` opens a possession in a
+  given state.
+
+`scripts/14_animate.py` renders the five stories as GIFs (`figs/w8_*.gif`) from
+`data/derived/explorer.json`.
 
 **Continuous or discrete?** Time is continuous (every number recomputed five times a
 second; possession summaries take the moment of peak danger). Space is a continuous field
@@ -260,8 +371,11 @@ py scripts/07_validation.py         # the pre-declared test -> reports/w5_valida
 py scripts/08_two_part.py           # ball situation + cover, ~25 min -> reports/w6_two_part.md
 py scripts/11_attribution.py        # who loses the cover -> reports/w6_attribution.md
 py scripts/12_pressing.py           # what did each press do? ~15 min -> reports/w7_pressing.md
-py scripts/13_explorer.py           # interactive replay -> explorer/build/possession_explorer.html
+py scripts/13_explorer.py           # interactive explorer, ~10 min (run 16 first to include the critical moments)
 py scripts/14_animate.py            # GIF replays -> figs/w8_*.gif
+py scripts/15_press_payoff.py       # what a press wins, both directions, ~20 min -> reports/w8_press_payoff.md
+py scripts/16_moments.py            # critical moments per match, ~4 min -> reports/w8_moments.md
+py scripts/17_robustness.py         # horizons, effect size, team trait, ~30 min -> reports/w8_robustness.md
 py -m pytest
 ```
 
@@ -274,8 +388,9 @@ py -m pytest
 | `dsv/xg.py` | xG from tracking at the shot frame, fitted on the open-data shots; xG-from-here danger map |
 | `dsv/value.py` | expected threat, next-ball-location model, fitted surfaces |
 | `dsv/threat.py` | Threat Conceded per frame (reachable danger, cover), team possessions, summaries |
-| `dsv/defense.py` | the two-part model (ball situation + cover), typical cover, shots prevented, moments of peak danger |
+| `dsv/defense.py` | the two-part model (ball situation + cover), typical cover, shots prevented, critical moments, moments of peak danger |
 | `dsv/attribution.py` | each defender's share of the cover, blame, leave-one-out |
-| `dsv/counterfactual.py` | what a press did vs typical play (on the ball, in the shape); held-position comparison |
+| `dsv/counterfactual.py` | what a press did vs typical play (on the ball, in the shape); shots within a window, both directions; held-position comparison |
+| `dsv/score.py`, `dsv/__main__.py` | score a match with the shipped constants; `python -m dsv score <match_id>` |
 | `dsv/metrics.py`, `dsv/viz.py` | scores and plots |
 | `scripts/` | the pipeline, `explorer/` the interactive page, `reports/` and `figs/` the outputs |

@@ -40,7 +40,7 @@ SkillCorner flags the outcome of each engagement from its own tracking rules, in
 | middle third | 6,810 | -0.14 [-0.30, +0.01] | -0.07 [-0.16, +0.01] | -0.21 [-0.42, +0.00] | 74% | 15% |
 | own third | 4,230 | -3.09 [-4.17, -2.10] | -0.37 [-0.59, -0.18] | -3.46 [-4.59, -2.40] | 63% | 17% |
 
-The own third dominates: a press there is a last line of defense, and its outcomes swing between a cleared ball and a shot. Far from goal the immediate danger is small either way; the main point of a high press, winning the ball for your own attack, is not counted by a measure of danger conceded.
+The own third dominates: a press there is a last line of defense, and its outcomes swing between a cleared ball and a shot. Far from goal the immediate danger is small either way; the main point of a high press, winning the ball for your own attack, is not counted by a measure of danger conceded; [w8_press_payoff.md](w8_press_payoff.md) follows every press in both directions.
 
 ## By team
 

@@ -99,7 +99,7 @@ Fitted on all frames with the xG-from-here cover, the cover coefficient is -1.04
 
 ![cover effect](../figs/w6_cover_effect.png)
 
-**Shots prevented** compares each defense with a typical A-League defense in the same situations: the model's shot chance with the cover a typical defense holds there, minus the chance with the actual cover, summed over the match (fitted without the match being scored). Positive: fewer shots than a typical defense would have allowed. Per team and match (`data/derived/shots_prevented_team_matches.csv`):
+**Shots prevented** compares each defense with a typical A-League defense in the same situations: the model's shot chance with the cover a typical defense holds there, minus the chance with the actual cover, summed over the match (fitted without the match being scored). Positive: fewer shots than a typical defense would have allowed. The average team-match is -0.79, not zero, because lapses below typical cover cost more than surpluses save ([w8_robustness.md](w8_robustness.md), section 3): compare with the average. Per team and match (`data/derived/shots_prevented_team_matches.csv`):
 
 | defending team | opponent | shots prevented | shots conceded |
 |---|---|---|---|

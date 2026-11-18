@@ -148,6 +148,27 @@ def frame_horizon_targets(frames: pd.DataFrame, possessions: pd.DataFrame, p_bal
     return pd.Series(out, index=frames.index)
 
 
+def shots_within(match_id, team_id, frame, shots: pd.DataFrame, horizon_frames: int,
+                 by_opponent: bool = False) -> np.ndarray:
+    """For each (match_id, team_id, frame): does that team (or, with
+    `by_opponent`, the other team in the match) shoot in
+    (frame, frame + horizon_frames]? `shots` needs match_id, team_id, frame.
+    Realized outcomes, so they count both directions of play: what a press
+    concedes and what it wins for the pressing team's own attack."""
+    match_id, team_id, frame = (np.asarray(a) for a in (match_id, team_id, frame))
+    out = np.zeros(len(frame), bool)
+    for mid in np.unique(match_id):
+        sm = shots[shots["match_id"] == mid]
+        rows = np.flatnonzero(match_id == mid)
+        for tid in np.unique(team_id[rows]):
+            r = rows[team_id[rows] == tid]
+            sf = np.sort(sm.loc[(sm["team_id"] != tid) if by_opponent else (sm["team_id"] == tid), "frame"].to_numpy())
+            lo = np.searchsorted(sf, frame[r], side="right")
+            hi = np.searchsorted(sf, frame[r] + horizon_frames, side="right")
+            out[r] = hi > lo
+    return out
+
+
 def fit_expected_ball(X: np.ndarray, target: np.ndarray, l2: float = 1e-4) -> np.ndarray:
     """Logistic regression with a fractional target (quasi-likelihood): the
     expected value at the horizon (V or V_ball) from the situation now."""
