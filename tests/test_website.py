@@ -46,8 +46,12 @@ def test_ffill_rows_carries_last_present_value():
 
 
 def test_model_constants_match_the_package():
-    from dsv import defense as DF
+    from dsv import defense as DF, value as V
     c = W.model_constants()
-    assert len(c["two_part"]) == 11 and len(c["typical"]) == 9
+    n = lambda gs: sum(len(DF.SITUATION_GROUPS[g]) for g in gs)  # noqa: E731
+    assert len(c["two_part"]) == 1 + 2 + 7 + n(c["situation"]["groups"]) + 1
+    assert len(c["typical"]) == 1 + 7 + 1 + n(c["situation"]["typical_groups"])
+    assert c["situation"]["names"] == list(DF.SITUATION)
+    assert c["run"]["mix"] == V.OPEN_DATA_CARRIER_RUN.mix and c["run"]["run"] == V.OPEN_DATA_CARRIER_RUN.run
     assert c["cover_coef"] == DF.OPEN_DATA_TWO_PART.cover_effect
     assert set(c["pc"]) >= {"t_react", "sigma", "sigma_extrap", "lam", "ball_speed", "dt", "t_max", "tol"}

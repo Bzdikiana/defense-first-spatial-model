@@ -40,18 +40,19 @@
     <h2>What the data says</h2>
     <div class="cards">
       <div class="card">
-        <span class="stat">×0.35 <small>odds of a shot</small></span>
-        <p><b>Cover matters beyond where the ball is.</b> At the same ball position, each step up in cover (one unit on the logit scale) cuts the odds of a shot in the next 5 s to about a third. It holds on matches the model never saw, and at 3, 5 and 10 seconds.</p>
+        <span class="stat">×0.46 <small>odds of a shot</small></span>
+        <p><b>Cover matters beyond where the ball is.</b> With the ball in the same place and the same situation (how it is moving, who is near it, where its carrier is running), each step up in cover (one unit on the logit scale) cuts the odds of a shot in the next 5 s to about half. It holds on matches the model never saw, and at 3, 5 and 10 seconds.</p>
       </div>
       <div class="card">
         <span class="stat">peak, <small>not average</small></span>
         <p><b>Defending is decided at the critical moment.</b> Cover at the moment of greatest danger predicts whether a possession ends in a shot; cover averaged over the possession does not.</p>
       </div>
       <div class="card">
-        <span class="stat">−13 <small>shots per 100</small></span>
-        <p><b>A beaten press is expensive.</b> Measured against typical play from the same situation, a press that is played through costs about 13 shots per 100 presses. A high press wins the pressing team about one extra shot per 170 presses; in 20 matches that cannot be told apart from breaking even.</p>
+        <span class="stat">−18 <small>shots per 100</small></span>
+        <p><b>A beaten press is expensive.</b> Measured against typical play from the same situation, a press that is played through costs about 18 shots per 100 presses. A high press wins the pressing team about one extra shot per 230 presses; in 20 matches that cannot be told apart from zero, nor the net from breaking even.</p>
       </div>
     </div>
+    <p class="muted"><b>The keeper counts.</b> In live play, the danger a defense leaves is judged with the goal as it is guarded: where the keeper stands and who is in the shooting lane. Open <a href="explorer.html#m=1925299&amp;f=35002&amp;p=131&amp;mv=560985:0:2.4&amp;still=1">the moment pictured above with the keeper sent to the halfway line</a>: cover collapses and the chance of a shot jumps. Drag him back to see it recover. The rules of the game count too: a penalty is a certain shot, an attacker standing clearly offside adds no threat (a close call counts in part), nobody shoots while the ball is out of play, and a keeper the camera has not seen for a while is assumed to be where keepers usually stand. These cases are tests in the package; the <a href="method.html">method</a> lists the ones the model still gets wrong.</p>
   </section>
 
   <section class="block">
@@ -62,7 +63,7 @@
 
   <section class="block">
     <h2>Or pick any match</h2>
-    <p class="muted">Every possession of every match is in the explorer, five moments a second. Each match lists its critical moments: the ten times each defense left the most open compared with a typical defense. On matches the model was not fitted on, a shot followed 33% of these moments, against 28% expected from where the ball was.</p>
+    <p class="muted">Every possession of every match is in the explorer, five moments a second. Each match lists its critical moments: the ten times each defense left the most open compared with a typical defense. On matches the model was not fitted on, a shot followed 34% of these moments, against 30% expected from the ball's situation: a lead worth watching, not yet proof.</p>
     <div class="tablewrap"><table class="list" id="matches"><thead><tr><th>Date</th><th>Match</th><th class="num">Score</th><th class="num">Possessions</th><th class="num">Size</th></tr></thead><tbody></tbody></table></div>
   </section>
 

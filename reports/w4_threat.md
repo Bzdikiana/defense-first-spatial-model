@@ -15,21 +15,21 @@ Threat Conceded computed for every team possession of all 20 SkillCorner open-da
 
 ## Computing it fast enough
 
-Full resolution (1 m grid, 0.04 s steps) takes about a quarter of a second per frame, two hours per match. The match-long computation uses a 2 m grid, 0.08 s steps, and starts each spot's race just before the first player could plausibly arrive, dropping spots once decided. Checked against the full computation on 92 sampled frames: median relative error **0.10%**, maximum 0.41%; 7 ms vs 226 ms per frame.
+Full resolution (1 m grid, 0.04 s steps) is too slow to run five times a second over 20 matches. The match-long computation uses a 2 m grid, 0.08 s steps, and starts each spot's race just before the first player could plausibly arrive, dropping spots once decided. Checked against the full computation on 92 sampled frames: median relative error **0.10%**, maximum 0.39%; 6 ms vs 225 ms per frame on the machine and load of this run.
 
 ## Frame by frame
 
-Typical values: TC median 0.0053 (90th percentile 0.0156); reachable danger median 0.0136; the defense covers a median 59% of the danger within reach.
+Typical values: TC median 0.0055 (90th percentile 0.0158); reachable danger median 0.0143; the defense covers a median 60% of the danger within reach.
 
 How well does the value at a moment rank whether the attacking team shoots within the next 5 s? (3.3% of frames are followed by a shot.)
 
 | measure | AUC |
 |---|---|
-| Threat Conceded | 0.901 |
-| reachable danger (ball location only) | 0.904 |
+| Threat Conceded | 0.902 |
+| reachable danger (ball location only) | 0.905 |
 | ball distance to goal (closer = higher) | 0.917 |
 
-TC minus reachable danger: -0.003 AUC (95% match-bootstrap interval -0.008 to +0.002). Frames within a possession are strongly correlated, so these are descriptive.
+TC minus reachable danger: -0.002 AUC (95% match-bootstrap interval -0.007 to +0.003). Frames within a possession are strongly correlated, so these are descriptive.
 
 **Holding ball location fixed.** Frames are split into five bands of reachable danger (where the ball is), then within each band into thirds by cover. Share of frames followed by a shot within 5 s:
 
@@ -37,22 +37,22 @@ TC minus reachable danger: -0.003 AUC (95% match-bootstrap interval -0.008 to +0
 |---|---|---|---|
 | Q1 | 0.0% | 0.0% | 0.0% |
 | Q2 | 0.0% | 0.0% | 0.0% |
-| Q3 | 0.0% | 0.2% | 0.3% |
-| Q4 | 2.3% | 3.0% | 2.5% |
-| Q5 | 15.6% | 15.5% | 9.4% |
+| Q3 | 0.1% | 0.2% | 0.3% |
+| Q4 | 2.4% | 2.9% | 2.4% |
+| Q5 | 16.1% | 15.4% | 9.1% |
 
 **By phase of play** (the attacking team's phase):
 
 | phase | frames | mean TC | mean reachable danger | mean cover | shot within 5 s |
 |---|---|---|---|---|---|
-| set_play | 6,187 | 0.0190 | 0.0456 | 59% | 18.7% |
-| quick_break | 3,898 | 0.0151 | 0.0410 | 63% | 24.6% |
-| finish | 59,128 | 0.0131 | 0.0358 | 62% | 9.5% |
-| transition | 9,851 | 0.0081 | 0.0226 | 64% | 10.9% |
-| direct | 3,972 | 0.0054 | 0.0170 | 64% | 2.0% |
-| chaotic | 16,801 | 0.0053 | 0.0148 | 61% | 0.0% |
-| create | 109,072 | 0.0051 | 0.0124 | 57% | 0.6% |
-| build_up | 45,632 | 0.0026 | 0.0054 | 52% | 0.1% |
+| set_play | 6,187 | 0.0190 | 0.0472 | 60% | 18.7% |
+| quick_break | 3,898 | 0.0155 | 0.0427 | 64% | 24.6% |
+| finish | 59,128 | 0.0134 | 0.0373 | 63% | 9.5% |
+| transition | 9,851 | 0.0084 | 0.0236 | 64% | 10.9% |
+| direct | 3,972 | 0.0055 | 0.0178 | 65% | 2.0% |
+| chaotic | 16,801 | 0.0055 | 0.0155 | 62% | 0.0% |
+| create | 109,072 | 0.0052 | 0.0130 | 58% | 0.6% |
+| build_up | 45,632 | 0.0027 | 0.0056 | 52% | 0.1% |
 
 ![frame level](../figs/w4_frame_level.png)
 
@@ -64,10 +64,10 @@ TC minus reachable danger: -0.003 AUC (95% match-bootstrap interval -0.008 to +0
 
 | measure (≥ 2 s before any shot) | AUC for a shot in the possession |
 |---|---|
-| peak Threat Conceded | 0.872 |
+| peak Threat Conceded | 0.873 |
 | peak reachable danger (ball location only) | 0.869 |
 
-Peak TC minus peak reachable danger: +0.003 AUC (95% match-bootstrap interval -0.002 to +0.009).
+Peak TC minus peak reachable danger: +0.004 AUC (95% match-bootstrap interval -0.001 to +0.009).
 
 Among possessions with a shot, peak TC and the possession's xG have a Spearman correlation of 0.34.
 
@@ -76,8 +76,8 @@ Among possessions with a shot, peak TC and the possession's xG have a Spearman c
 | ball danger third | defense covered most | middle | defense covered least |
 |---|---|---|---|
 | low | 0.0% (n=326) | 0.0% (n=325) | 0.0% (n=326) |
-| mid | 5.2% (n=326) | 7.1% (n=325) | 5.2% (n=326) |
-| high | 28.8% (n=326) | 38.5% (n=325) | 42.9% (n=326) |
+| mid | 5.5% (n=326) | 6.5% (n=325) | 5.5% (n=326) |
+| high | 28.2% (n=326) | 38.5% (n=325) | 43.6% (n=326) |
 
 ![possession curves](../figs/w4_possession_curves.png)
 
@@ -85,7 +85,7 @@ Among possessions with a shot, peak TC and the possession's xG have a Spearman c
 
 ## Team by match
 
-40 team-matches. Spearman correlation of a team's Threat Conceded exposure in a match with its xG conceded: **0.33**; with shots conceded: 0.53. Exposure grows with how long the opponent has the ball, which also drives shots, so this is not yet a measure of defensive quality per possession.
+40 team-matches. Spearman correlation of a team's Threat Conceded exposure in a match with its xG conceded: **0.35**; with shots conceded: 0.53. Exposure grows with how long the opponent has the ball, which also drives shots, so this is not yet a measure of defensive quality per possession.
 
 ![team matches](../figs/w4_team_matches.png)
 

@@ -10,28 +10,28 @@ Unit: 2,931 team possessions from 20 matches that have frames at least 2 s befor
 |---|---|---|---|---|
 | controls only | 0.3146 | 0.0999 | 0.842 | 0.032 |
 | ball distance to goal (closest point) | 0.2831 | 0.0953 | 0.885 | 0.056 |
-| reachable danger (ball location only) | 0.2899 | 0.0967 | 0.879 | 0.053 |
-| raw space conceded (m², unweighted) | 0.3094 | 0.0999 | 0.850 | 0.037 |
-| control × xT, no reachability (Fernández-style) | 0.2980 | 0.0972 | 0.863 | 0.032 |
-| Threat Conceded with nearest-player-wins | 0.2990 | 0.0978 | 0.872 | 0.045 |
-| **Threat Conceded** | 0.2890 | 0.0957 | 0.882 | 0.051 |
+| reachable danger (ball location only) | 0.2896 | 0.0966 | 0.879 | 0.053 |
+| raw space conceded (m², unweighted) | 0.3092 | 0.0998 | 0.850 | 0.036 |
+| control × xT, no reachability (Fernández-style) | 0.2963 | 0.0968 | 0.864 | 0.032 |
+| Threat Conceded with nearest-player-wins | 0.2987 | 0.0977 | 0.872 | 0.045 |
+| **Threat Conceded** | 0.2880 | 0.0954 | 0.882 | 0.047 |
 
 Threat Conceded minus each alternative (negative log loss and positive AUC favour Threat Conceded):
 
 | vs | Δ log loss [95% interval] | Δ AUC [95% interval] |
 |---|---|---|
-| ball distance to goal (closest point) | +0.0059 [+0.0023, +0.0097] | -0.004 [-0.008, +0.000] |
-| reachable danger (ball location only) | -0.0009 [-0.0043, +0.0027] | +0.003 [-0.001, +0.007] |
-| raw space conceded (m², unweighted) | -0.0205 [-0.0278, -0.0131] | +0.031 [+0.023, +0.040] |
-| control × xT, no reachability (Fernández-style) | -0.0091 [-0.0150, -0.0038] | +0.019 [+0.013, +0.025] |
-| Threat Conceded with nearest-player-wins | -0.0100 [-0.0136, -0.0066] | +0.010 [+0.006, +0.014] |
-| controls only | -0.0257 [-0.0349, -0.0169] | +0.039 [+0.028, +0.051] |
+| ball distance to goal (closest point) | +0.0049 [+0.0013, +0.0085] | -0.004 [-0.008, +0.000] |
+| reachable danger (ball location only) | -0.0016 [-0.0048, +0.0019] | +0.003 [-0.000, +0.007] |
+| raw space conceded (m², unweighted) | -0.0212 [-0.0284, -0.0139] | +0.032 [+0.023, +0.040] |
+| control × xT, no reachability (Fernández-style) | -0.0084 [-0.0144, -0.0030] | +0.017 [+0.011, +0.024] |
+| Threat Conceded with nearest-player-wins | -0.0107 [-0.0141, -0.0077] | +0.010 [+0.006, +0.014] |
+| controls only | -0.0267 [-0.0357, -0.0179] | +0.039 [+0.029, +0.051] |
 
 ![comparison](../figs/w5_comparison.png)
 
 ## Does the defense's shape add anything beyond where the ball is?
 
-Reachable danger depends only on the ball's location. Adding Threat Conceded on top of it (same controls) changes held-out log loss by -0.0012 [-0.0034, +0.0013] and AUC by +0.002 [+0.000, +0.005]. An interval below zero for log loss means the defense's control of the space adds information that ball location alone does not have.
+Reachable danger depends only on the ball's location. Adding Threat Conceded on top of it (same controls) changes held-out log loss by -0.0017 [-0.0041, +0.0010] and AUC by +0.003 [+0.000, +0.005]. An interval below zero for log loss means the defense's control of the space adds information that ball location alone does not have.
 
 ![calibration](../figs/w5_calibration.png)
 
@@ -44,30 +44,30 @@ These two analyses were added after the pre-declared test failed. They do not ch
 | model (controls + ball distance + ...) | log loss | AUC |
 |---|---|---|
 | nothing more | 0.2831 | 0.885 |
-| reachable danger | 0.2770 | 0.891 |
-| Threat Conceded | 0.2835 | 0.885 |
+| reachable danger | 0.2774 | 0.891 |
+| Threat Conceded | 0.2834 | 0.885 |
 
 | comparison | Δ log loss [95% interval] | Δ AUC [95% interval] |
 |---|---|---|
-| + reachable danger vs ball distance alone | -0.0061 [-0.0087, -0.0036] | +0.005 [+0.003, +0.008] |
-| + Threat Conceded vs ball distance alone | +0.0004 [+0.0001, +0.0008] | -0.000 [-0.001, -0.000] |
-| + Threat Conceded vs + reachable danger | +0.0065 [+0.0039, +0.0092] | -0.006 [-0.009, -0.003] |
+| + reachable danger vs ball distance alone | -0.0057 [-0.0081, -0.0033] | +0.005 [+0.003, +0.008] |
+| + Threat Conceded vs ball distance alone | +0.0003 [-0.0003, +0.0009] | -0.000 [-0.001, +0.000] |
+| + Threat Conceded vs + reachable danger | +0.0060 [+0.0034, +0.0087] | -0.005 [-0.009, -0.003] |
 
-**B. Danger surface chosen fairly.** In each fold the danger surface (A-League xT or xG from here) is chosen on the training matches only, then the held-out match is predicted with it. Chosen: xG from here in 20 of 20 folds. Held-out log loss 0.2803, AUC 0.886. Against ball distance to goal: Δ log loss -0.0028 [-0.0059, +0.0004], Δ AUC +0.001 [-0.003, +0.004].
+**B. Danger surface chosen fairly.** In each fold the danger surface (A-League xT or xG from here) is chosen on the training matches only, then the held-out match is predicted with it. Chosen: xG from here in 20 of 20 folds. Held-out log loss 0.2792, AUC 0.887. Against ball distance to goal: Δ log loss -0.0040 [-0.0070, -0.0009], Δ AUC +0.001 [-0.003, +0.004].
 
 **C. Is the xG-from-here gain the defense, or a better ball-location map?** Reachable danger built with the same map (ball position only, no pitch control) against Threat Conceded built with it:
 
 | model (controls + ...) | log loss | AUC |
 |---|---|---|
 | nothing more | 0.3146 | 0.842 |
-| reachable danger (xG from here) | 0.2840 | 0.882 |
-| Threat Conceded (xG from here) | 0.2803 | 0.886 |
+| reachable danger (xG from here) | 0.2838 | 0.882 |
+| Threat Conceded (xG from here) | 0.2792 | 0.887 |
 
 | comparison | Δ log loss [95% interval] | Δ AUC [95% interval] |
 |---|---|---|
-| Threat Conceded vs its reachable danger (separately) | -0.0037 [-0.0065, -0.0007] | +0.004 [+0.001, +0.007] |
-| reachable danger + Threat Conceded vs reachable danger alone | -0.0034 [-0.0062, -0.0005] | +0.004 [+0.001, +0.007] |
-| reachable danger alone vs ball distance | +0.0009 [-0.0002, +0.0020] | -0.003 [-0.005, -0.002] |
+| Threat Conceded vs its reachable danger (separately) | -0.0046 [-0.0074, -0.0016] | +0.004 [+0.001, +0.008] |
+| reachable danger + Threat Conceded vs reachable danger alone | -0.0044 [-0.0073, -0.0012] | +0.004 [+0.001, +0.008] |
+| reachable danger alone vs ball distance | +0.0007 [-0.0005, +0.0018] | -0.003 [-0.005, -0.002] |
 
 ## Sensitivity
 
@@ -75,17 +75,17 @@ Same test, rebuilding Threat Conceded with other ingredients:
 
 | version | log loss | AUC |
 |---|---|---|
-| Threat Conceded (A-League xT, fitted next-ball model) | 0.2890 | 0.882 |
-| with xG-from-here as danger | 0.2803 | 0.886 |
-| with a single-Gaussian next-ball model | 0.2882 | 0.881 |
+| Threat Conceded (A-League xT, fitted next-ball model) | 0.2880 | 0.882 |
+| with xG-from-here as danger | 0.2792 | 0.887 |
+| with a single-Gaussian next-ball model | 0.2874 | 0.881 |
 
 **Tracking quality.** Restricted to possessions where extrapolated players hold at most the median share (38%) of the defense's weighted control:
 
 | model | log loss | AUC |
 |---|---|---|
-| controls only | 0.3937 | 0.822 |
-| + reachable danger | 0.3790 | 0.842 |
-| + Threat Conceded | 0.3781 | 0.843 |
+| controls only | 0.3995 | 0.820 |
+| + reachable danger | 0.3846 | 0.840 |
+| + Threat Conceded | 0.3833 | 0.841 |
 
 ## xG
 
@@ -97,12 +97,12 @@ Among possessions with a shot, Spearman correlation with the possession's xG: Th
 | 2 | 293 | 0.0% | 0.0% |
 | 3 | 293 | 0.3% | 0.1% |
 | 4 | 293 | 0.0% | 0.0% |
-| 5 | 293 | 1.4% | 1.0% |
-| 6 | 293 | 7.2% | 3.3% |
-| 7 | 293 | 16.0% | 7.1% |
-| 8 | 293 | 30.4% | 17.1% |
-| 9 | 293 | 43.7% | 32.8% |
-| 10 | 293 | 43.0% | 38.6% |
+| 5 | 293 | 1.4% | 1.6% |
+| 6 | 293 | 7.5% | 2.6% |
+| 7 | 293 | 14.7% | 6.7% |
+| 8 | 293 | 31.7% | 18.1% |
+| 9 | 293 | 43.0% | 31.7% |
+| 10 | 293 | 43.3% | 39.3% |
 
 ## Frame level
 
@@ -112,21 +112,21 @@ Among possessions with a shot, Spearman correlation with the possession's xG: Th
 |---|---|---|
 | controls only | 0.1111 | 0.880 |
 | ball distance to goal | 0.0994 | 0.919 |
-| reachable danger (ball location only) | 0.1034 | 0.910 |
-| raw space conceded | 0.1110 | 0.879 |
-| control × xT, no reachability | 0.1096 | 0.885 |
-| Threat Conceded with nearest-player-wins | 0.1081 | 0.894 |
-| Threat Conceded | 0.1039 | 0.907 |
+| reachable danger (ball location only) | 0.1032 | 0.910 |
+| raw space conceded | 0.1111 | 0.879 |
+| control × xT, no reachability | 0.1094 | 0.886 |
+| Threat Conceded with nearest-player-wins | 0.1080 | 0.894 |
+| Threat Conceded | 0.1035 | 0.908 |
 
 Threat Conceded minus each alternative (at frame level the AUC difference has no interval):
 
 | vs | Δ log loss [95% interval] | Δ AUC |
 |---|---|---|
-| ball distance to goal | +0.0045 [+0.0022, +0.0068] | -0.012 |
-| reachable danger (ball location only) | +0.0005 [-0.0012, +0.0021] | -0.003 |
-| raw space conceded | -0.0071 [-0.0088, -0.0054] | +0.028 |
-| control × xT, no reachability | -0.0057 [-0.0069, -0.0044] | +0.022 |
-| Threat Conceded with nearest-player-wins | -0.0042 [-0.0051, -0.0033] | +0.013 |
+| ball distance to goal | +0.0041 [+0.0018, +0.0064] | -0.011 |
+| reachable danger (ball location only) | +0.0002 [-0.0015, +0.0019] | -0.002 |
+| raw space conceded | -0.0076 [-0.0093, -0.0059] | +0.029 |
+| control × xT, no reachability | -0.0059 [-0.0070, -0.0047] | +0.022 |
+| Threat Conceded with nearest-player-wins | -0.0045 [-0.0055, -0.0035] | +0.014 |
 
 Frames within a possession are strongly correlated; the match bootstrap accounts for this at the match level.
 

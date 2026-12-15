@@ -8,11 +8,14 @@ Week 3: the danger surface V(x) and the accessibility weight A(x | ball).
    (match-grouped 5-fold CV; baselines: xG from here, distance to goal).
 2. Ball-transition model (where the ball goes next): isotropic Gaussian
    (Spearman-style), forward-shifted Gaussian, and 2- and 3-component mixtures,
-   compared by held-out log-likelihood (match-grouped 5-fold CV).
+   compared by held-out log-likelihood (match-grouped 5-fold CV); then the
+   carrier's run on top of the selected one (`dsv.value.CarrierRun`), held
+   out the same way.
 3. One frame decomposed: attacking control (fitted parameters) x danger x
    accessibility = Threat Conceded density.
 4. Offside check: do tracking positions at the pass frame reproduce the
-   referee's offside calls? (They do not, which is why TC has no offside rule.)
+   referee's offside calls? (They do not, which is why TC's offside rule is
+   soft: dsv.threat.onside.)
 
 Run from the repo root:  py scripts/05_value.py   (after 03 and 04)
 """
@@ -51,7 +54,9 @@ def build_tables():
     """xT actions, possession starts (for validation) and ball transitions."""
     cache = DERIVED / "value_tables.pkl"
     if cache.exists() and not os.environ.get("REBUILD"):
-        return pd.read_pickle(cache)
+        out = pd.read_pickle(cache)
+        if "vx" in out[2].columns:          # older tables lack the carrier's run: rebuild
+            return out
     acts, poss, trs = [], [], []
     for mid in D.list_open_matches(DATA_DIR):
         md = DATA_DIR / "matches" / str(mid)
@@ -65,7 +70,7 @@ def build_tables():
             dist_goal=np.hypot(meta.pitch_length / 2 - pp["x_start"], pp["y_start"]),
             lead_to_shot=pp["lead_to_shot"].astype(bool))))
         pl, ball = D.normalize_direction(*D.load_tracking(md, mid, meta), meta)
-        trs.append(V.ball_transitions(ev, ball, meta))
+        trs.append(V.ball_transitions(ev, ball, meta, players=pl))
         print(f"  {mid}", flush=True)
     out = (pd.concat(acts, ignore_index=True), pd.concat(poss, ignore_index=True),
            pd.concat(trs, ignore_index=True))
@@ -74,10 +79,12 @@ def build_tables():
 
 
 def shot_value_fn():
-    """xG of a typical A-League shot (median context, not a header) from a
-    given distance and angle."""
+    """xG of a typical A-League shot (not a header) from a given distance and
+    angle: nobody covering the goal mouth, the median shot's keeper and
+    pressure."""
     sc = pd.read_csv(DERIVED / "skillcorner_shots.csv")
-    ctx = sc[["n_block", "gk_off_line", "gk_dist_goal", "press_dist", "n_close"]].median()
+    ctx = sc[["gk_off_line", "gk_dist_goal", "press_dist", "n_close"]].median()
+    ctx["c_out"] = 0.0
 
     def xg_at(dist, angle):
         df = pd.DataFrame({"dist": dist.ravel(), "log_dist": np.log(np.maximum(dist.ravel(), 0.5)),
@@ -118,11 +125,12 @@ def main():
 
     # ----- transition model ----------------------------------------------------
     tfold = trs["match_id"].map(fold).to_numpy()
-    rows = []
+    rows, fold_models = [], {}
     for name, kw in TRANSITION_SPECS.items():
         ll = np.zeros(len(trs))
         for k in range(N_FOLDS):
             m = V.fit_transition(trs[tfold != k], **kw)
+            fold_models[(name, k)] = m
             te = tfold == k
             ll[te] = m.logpdf(*[trs.loc[te, c] for c in TCOLS])
         rows.append(dict(model=name, heldout_ll=float(ll.mean()),
@@ -134,21 +142,48 @@ def main():
     iso = V.fit_transition(trs, **TRANSITION_SPECS["isotropic Gaussian (Spearman-style)"])
     per = {r["model"]: r["per_match"] for r in rows}
     wins = int((per[best_name] > per["isotropic Gaussian (Spearman-style)"]).sum())
+    run, run_eval = carrier_run(trs, tfold, best, [fold_models[(best_name, k)] for k in range(N_FOLDS)])
+    print(f"  carrier's run: {run_eval['dll']:+.4f} per transition [{run_eval['lo']:+.4f}, {run_eval['hi']:+.4f}]",
+          flush=True)
 
     # ----- save ---------------------------------------------------------------
     (DERIVED / "value_fit.json").write_text(json.dumps(dict(
         xt_12x8=np.round(xt, 6).tolist(), shot_value_context=ctx.round(3).to_dict(),
         transition=dict(name=best_name, weights=best.weights.tolist(), mu_x=best.mu_x.tolist(),
-                        sx=best.sx.tolist(), sy=best.sy.tolist())), indent=2))
+                        sx=best.sx.tolist(), sy=best.sy.tolist()),
+        carrier_run=dict(mix=run.mix, run=run.run, scale_mps=run.scale_mps, lag_s=run.lag_s)), indent=2))
 
     # ----- figures ------------------------------------------------------------
     xt_figure(xt)
     transition_figure(best, iso)
     frame_info = decomposition_figure(xt, best)
     off = offside_check()
-    write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, frame_info, off)
+    write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, frame_info, off, run, run_eval)
     print(xt_val.round(4).to_string(index=False))
     print(tr_table.round(4).to_string(index=False))
+    print(f"OPEN_DATA_CARRIER_RUN = CarrierRun(mix={run.mix:.4f}, run={run.run:.4f})")
+
+
+def carrier_run(trs, tfold, best, fold_best, n_boot=2000):
+    """The carrier's run on top of the selected next-ball model: fitted on all
+    transitions, and held out by match (5 folds, the next-ball model refitted
+    without each fold) against that model alone on the same 2 m cells. Log-
+    likelihood per transition, 95% match-bootstrap interval."""
+    ll0, ll1 = np.zeros(len(trs)), np.zeros(len(trs))
+    for k in range(N_FOLDS):
+        tr, te = trs[tfold != k], trs[tfold == k]
+        r = V.fit_carrier_run(tr, fold_best[k])
+        ll0[tfold == k] = V.carrier_run_loglik(te, fold_best[k], None)
+        ll1[tfold == k] = V.carrier_run_loglik(te, fold_best[k], r)
+    d = pd.DataFrame(dict(m=trs["match_id"].to_numpy(), d=ll1 - ll0))
+    per = d.groupby("m")["d"].agg(["sum", "size"])
+    idx = np.random.default_rng(0).integers(0, len(per), (n_boot, len(per)))
+    bs = per["sum"].to_numpy()[idx].sum(1) / per["size"].to_numpy()[idx].sum(1)
+    moving = np.hypot(trs["vx"], trs["vy"]).to_numpy() > 2.0
+    return V.fit_carrier_run(trs, best), dict(
+        dll=float(d["d"].mean()), lo=float(np.percentile(bs, 2.5)), hi=float(np.percentile(bs, 97.5)),
+        ll0=float(ll0.mean()), ll1=float(ll1.mean()), moving_share=float(moving.mean()),
+        dll_moving=float(d["d"].to_numpy()[moving].mean()), dll_still=float(d["d"].to_numpy()[~moving].mean()))
 
 
 def xt_figure(xt):
@@ -251,7 +286,7 @@ def offside_check() -> pd.DataFrame:
     return out
 
 
-def write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, info, off):
+def write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, info, off, run, run_eval):
     L = []
     w = L.append
     w("# Week 3: danger and accessibility\n")
@@ -304,6 +339,19 @@ def write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, i
     w("\nMost next touches are short and roughly centred on the ball; a minority are long and played "
       "forward. A single Gaussian has to compromise between the two.\n")
     w("![transition](../figs/w3_transition.png)\n")
+    e = run_eval
+    w("**The carrier's run.** The ball tends to go the way the player on it has been running. On top of the "
+      "selected model, A_run(x) is proportional to A(x)^a exp(b along(x)), where along(x) is the speed of the "
+      "releasing team's player nearest the ball towards x, over 8 m/s, measured from his positions over the "
+      f"{run.lag_s:.1f} s before the release only (`dsv.value.CarrierRun`). Fitted as a choice among 2 m cells: "
+      f"a = {run.mix:.2f}, b = {run.run:.2f}, so a carrier running at 8 m/s makes a spot straight ahead of him "
+      f"{np.exp(run.run):.0f} times as likely as a spot as far away to his side. Held out by match, the "
+      f"log-likelihood per transition on the same cells goes from {e['ll0']:.3f} to {e['ll1']:.3f}, "
+      f"{e['dll']:+.3f} [{e['lo']:+.3f}, {e['hi']:+.3f}]: {e['dll_moving']:+.3f} when the carrier was moving faster "
+      f"than 2 m/s ({e['moving_share']:.0%} of transitions), {e['dll_still']:+.3f} otherwise. Threat Conceded's "
+      "cover keeps A: weighting cover by where the attack is likely to play washes out the defense's part (a "
+      "prototype did worse at predicting shots). The run enters the ball's situation in the two-part model "
+      "instead (`dsv.defense.situation_features`, [w6_two_part.md](w6_two_part.md)).\n")
 
     w("## Putting it together on one frame\n")
     w("Attacking control uses `SKILLCORNER_OPEN_DATA`. Threat Conceded for the frame is the sum over "
@@ -311,7 +359,7 @@ def write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, i
       "counted only where the attack would control it.\n")
     w(f"Frame {info['frame']} ({info['detected']}/22 players detected): TC = {info['tc']:.4f} xT.\n")
     w("![decomposition](../figs/w3_tc_decomposition.png)\n")
-    w("## Why Threat Conceded has no offside rule\n")
+    w("## Why Threat Conceded's offside rule is soft\n")
     w("A natural refinement is to drop attackers in offside positions (in the opponents' half, ahead of "
       "the ball and of the second-last defender) from attacking control. Checked against the referee, "
       "for passes to a receiver in the opponents' half, using positions at the pass frame:\n")
@@ -324,17 +372,21 @@ def write_report(acts, poss, trs, xt, xt_val, tr_table, best_name, best, wins, i
     w(f"\nBroadcast tracking cannot place players precisely enough along the pitch to judge offside, "
       f"which is decided by centimetres: even when the receiver was detected, the tracking puts them in an "
       f"offside position in {cd['receiver_offside'].mean():.0%} of called offsides (n={len(cd)}). A hard "
-      "rule would mostly remove the wrong players, so TC leaves offside out. The cost is that a genuinely "
-      "offside attacker sometimes counts toward control, slightly overstating space in behind.\n")
+      "rule would mostly remove the wrong players at the close calls. So the rule is soft "
+      "(`dsv.threat.onside`): an attacker beyond the line counts as onside with probability "
+      "Phi((line + 1 m - x) / 1 m), 84% level with the line, 50% a metre beyond it, 2% three metres beyond. "
+      "Clear offsides, an attacker standing well beyond the line while the ball is elsewhere, are taken out "
+      "of the attack's control; close calls count in part. Taken out, what he would have reached goes to "
+      "whoever reaches it next (`dsv.threat.control_onside`).\n")
 
     w("## Caveats\n")
     w("- xT is fitted on 20 matches; zones far from goal rest on many actions, zones in the box on few. "
       "The xG-based shot value keeps those zones stable.")
-    w("- The transition model ignores who has the ball and the game state; Week 4 can test whether "
-      "conditioning on phase of play helps.")
+    w("- The transition model ignores who has the ball and the game state, apart from the carrier's run; "
+      "Week 4 can test whether conditioning on phase of play helps.")
     w("- V is the value of the ball being at x for the team in possession; TC does not yet account for "
       "what the attack does after reaching x beyond that.\n")
-    w("Outputs: `data/derived/value_fit.json` (xT grid, transition parameters).")
+    w("Outputs: `data/derived/value_fit.json` (xT grid, transition and carrier's-run parameters).")
     (REPORTS / "w3_value.md").write_text("\n".join(L), encoding="utf-8")
 
 

@@ -44,7 +44,8 @@ import pandas as pd
 from . import pitchcontrol as PC
 from . import value as V
 from .data import MatchMeta
-from .threat import ThreatModel, _transition_probs, player_control
+from .defense import guarded_cover
+from .threat import ThreatModel, _transition_probs, control_onside, guarded_xg
 
 
 # --------------------------------------------------------------------------- #
@@ -94,10 +95,13 @@ def move_player(state: PC.FrameState, pid: int, pos, vel) -> PC.FrameState:
 # The defensive picture at one moment
 # --------------------------------------------------------------------------- #
 def shape_value(state: PC.FrameState, attacking_home: bool, grid: PC.Grid, meta: MatchMeta,
-                model: ThreatModel = ThreatModel(), values: Optional[dict] = None) -> dict:
+                model: ThreatModel = ThreatModel(), values: Optional[dict] = None, guard: bool = True) -> dict:
     """What the two-part model needs at one frame: the ball in the attacking
     frame, reachable danger and cover for xT and each extra danger map
-    (rd, cover, rd_<name>, cover_<name>), and defenders goal-side."""
+    (rd, cover, rd_<name>, cover_<name>), and defenders goal-side. With
+    `guard` and an "xg_here" map, cover_xg_here counts how the goal is
+    guarded (`dsv.defense.guarded_cover`) and cover_xg_space is the share
+    without it."""
     s = 1.0 if attacking_home else -1.0
     cells = grid.cells
     L, W = meta.pitch_length, meta.pitch_width
@@ -107,7 +111,7 @@ def shape_value(state: PC.FrameState, attacking_home: bool, grid: PC.Grid, meta:
     for name, fn in (values or {}).items():
         maps[f"_{name}"] = np.asarray(fn(cells_att, L, W), float)
     att = state.is_home == attacking_home
-    pc_att = player_control(state, cells, model.params)[:, att].sum(1)
+    pc_att = control_onside(state, attacking_home, cells, model.params)[:, att].sum(1)
     out = dict(ball_x=s * state.ball[0], ball_y=s * state.ball[1],
                def_goal_side=int(((~att) & (s * state.pos[:, 0] > s * state.ball[0])).sum()))
     for suffix, v in maps.items():
@@ -115,6 +119,11 @@ def shape_value(state: PC.FrameState, attacking_home: bool, grid: PC.Grid, meta:
         rd = float(w.sum())
         out[f"rd{suffix}"] = rd
         out[f"cover{suffix}"] = 1 - float((w * pc_att).sum()) / rd if rd > 0 else np.nan
+    if guard and "_xg_here" in maps:
+        tc = float((a * maps["_xg_here"] * pc_att).sum())
+        tcg = float((a * guarded_xg(state, attacking_home, cells_att, L) * pc_att).sum())
+        out["cover_xg_space"] = out["cover_xg_here"]
+        out["cover_xg_here"] = float(guarded_cover(out["rd_xg_here"], tc, tcg))
     return out
 
 

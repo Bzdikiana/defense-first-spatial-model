@@ -49,6 +49,7 @@
       <p class="hint"><span id="hint"></span>
         <button class="iconbtn" id="reset" type="button" hidden>Put everyone back</button>
         <label class="check" id="still-wrap" hidden><input type="checkbox" id="still"> Moved players stand still</label>
+        <label class="check" id="react-wrap" hidden><input type="checkbox" id="react"> The defense adjusts</label>
         <button class="iconbtn" id="copy" type="button">Copy link to this moment</button>
       </p>
       <div class="legend">
@@ -114,10 +115,11 @@
         <span class="head">What if</span>
         <div class="rows">
           <div class="row"><span>Chance of a shot</span><span class="v" id="wi-p"></span></div>
+          <div class="row"><span>A shot from the ball now (xG)</span><span class="v" id="wi-x"></span></div>
           <div class="row"><span>Cover</span><span class="v" id="wi-c"></span></div>
-          <div class="row"><span>Typical cover for this ball position</span><span class="v" id="wi-t"></span></div>
+          <div class="row"><span>Typical cover in this situation</span><span class="v" id="wi-t"></span></div>
         </div>
-        <p class="note">Nobody else reacts to your change, and moved players keep their run unless you tick "stand still". Read it as what the model makes of this shape, not a verdict on a player: in a match the team-mates would have moved too.</p>
+        <p class="note">Unless you tick "the defense adjusts", nobody else reacts to your change, and moved players keep their run unless you tick "stand still". With the defense adjusting, the defending block follows a moved ball (0.62 m up or down and 0.39 m across per metre, as these defenses did on average), team-mates follow a defender you drag (0.68 m and 0.32 m per metre) and the keeper keeps his place against where keepers stand for the ball; attackers do not react. Read it as what the model makes of this shape, not a verdict on a player.</p>
       </div>
       <div class="gauge">
         <span class="label">Defense's cover of the danger the ball can reach</span>
@@ -128,8 +130,9 @@
         </div>
       </div>
       <div class="rows">
+        <div class="row"><span>A shot from the ball now (xG)</span><span class="v" id="xgnow"></span></div>
         <div class="row"><span>Reachable danger (ball situation)</span><span class="v" id="rd"></span></div>
-        <div class="row"><span>Danger left open</span><span class="v" id="tc"></span></div>
+        <div class="row"><span id="tc-label">Danger left open, with the goal as guarded</span><span class="v" id="tc"></span></div>
         <div class="row"><span>Defenders goal-side of the ball</span><span class="v" id="dgs"></span></div>
       </div>
       <div class="divider"></div>

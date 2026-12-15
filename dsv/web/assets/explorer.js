@@ -14,7 +14,7 @@
   }
   const M = IX.model;
   const S = { m: null, r: 0, frac: 0, playing: false, speed: 1, layer: "field", map: "xg", view: "2d", yaw: -0.35, tilt: 0.62,
-              edit: null, still: false, last: 0, story: null };
+              edit: null, still: false, react: false, last: 0, story: null };
   const cache = new Map();
   const V = (name, r) => DSV.value(S.m, name, r);
   const possOf = (r) => S.m.poss[S.m.cols.poss[r]];
@@ -35,7 +35,7 @@
   function current() {
     const e = S.edit;
     if (e && e.r === S.r) {
-      if (!e.res) { const mo = DSV.moment(S.m, S.r, { ov: e.ov, ball: e.ball, still: S.still }); e.res = { mo, an: DSV.analyse(M, S.m, mo) }; }
+      if (!e.res) { const mo = DSV.moment(S.m, S.r, { ov: e.ov, ball: e.ball, still: S.still, react: S.react ? { ...M.react, keeper: M.xg.keeper } : null }); e.res = { mo, an: DSV.analyse(M, S.m, mo) }; }
       return e.res;
     }
     return analysis(S.r);
@@ -136,6 +136,7 @@
       if (mv) h.push(`mv=${mv}`);
       if (S.edit.ball) h.push(`b=${S.edit.ball[0].toFixed(1)}:${S.edit.ball[1].toFixed(1)}`);
       if (S.still) h.push("still=1");
+      if (S.react) h.push("adj=1");
     }
     try { history.replaceState(null, "", "#" + h.join("&")); } catch (err) { /* some browsers block this for local files */ }
   }
@@ -168,6 +169,7 @@
       : S.layer === "none" ? "" : `<i class="ramp"></i>Danger left open`;
   }
   $("still").addEventListener("change", () => { S.still = $("still").checked; if (S.edit) S.edit.res = null; writeHash(); draw(); });
+  $("react").addEventListener("change", () => { S.react = $("react").checked; if (S.edit) S.edit.res = null; writeHash(); draw(); });
   $("reset").addEventListener("click", () => { S.edit = null; writeHash(); draw(); });
 
   // ---------- canvases ----------
@@ -262,8 +264,14 @@
       ctx.strokeRect(Math.min(X(gx), X(gx - s * 5.5)), Y(9.16), 5.5 * sc, 18.32 * sc);
       ctx.beginPath(); ctx.moveTo(X(gx), Y(3.66)); ctx.lineTo(X(gx + s * 1.6), Y(3.66)); ctx.lineTo(X(gx + s * 1.6), Y(-3.66)); ctx.lineTo(X(gx), Y(-3.66)); ctx.stroke();
     }
-    // players and ball
+    // the shooting lane: ball to both posts, red when a shot from the ball now would likely score
     const sn = scene(mo), press = activePress(), rr = Math.max(7, sc * 1.05);
+    if (sn.ball[0] > L / 2 - 40) {
+      const hotShot = an.xg_now >= 0.5;
+      ctx.beginPath(); ctx.moveTo(X(sn.ball[0]), Y(sn.ball[1])); ctx.lineTo(X(L / 2), Y(3.66)); ctx.lineTo(X(L / 2), Y(-3.66)); ctx.closePath();
+      ctx.fillStyle = css(hotShot ? "--bad" : "--ink"); ctx.globalAlpha = hotShot ? 0.16 : 0.05; ctx.fill();
+      ctx.strokeStyle = css(hotShot ? "--bad" : "--ink"); ctx.globalAlpha = hotShot ? 0.7 : 0.25; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+    }
     geom.rr = rr;
     ctx.font = `600 ${Math.max(9, rr * 0.95)}px ${css("--font-data")}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const ghost = (x0, y0, x1, y1, col, rad) => {
@@ -273,15 +281,22 @@
     };
     const dot = (q) => {
       const col = css(q.def ? "--def" : "--att"), x = X(q.x), y = Y(q.y);
-      if (q.moved) ghost(q.ox, q.oy, q.x, q.y, col, rr);
+      if (q.moved || q.adjusted) ghost(q.ox, q.oy, q.x, q.y, col, rr);
       if (q.def) {
         const sh = an.shares[q.id] || 0;
         if (sh > 0.04) { ctx.beginPath(); ctx.arc(x, y, rr + 2 + sh * 40, 0, 2 * Math.PI); ctx.fillStyle = col; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1; }
         if (press && press.pid === q.id) { ctx.beginPath(); ctx.arc(x, y, rr + 5, 0, 2 * Math.PI); ctx.setLineDash([3, 3]); ctx.strokeStyle = css("--ink"); ctx.lineWidth = 1.6; ctx.stroke(); ctx.setLineDash([]); }
       }
+      // an attacker who is probably offside: faded, with a dashed ring (he counts only as far as he may be onside)
+      const off = !q.def && an.offside && an.offside[q.id] != null;
+      if (off) {
+        ctx.beginPath(); ctx.arc(x, y, rr + 3, 0, 2 * Math.PI); ctx.setLineDash([2, 3]); ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 0.45;
+      }
       ctx.beginPath(); ctx.arc(x, y, rr, 0, 2 * Math.PI);
       if (q.det) { ctx.fillStyle = col; ctx.fill(); } else { ctx.fillStyle = css("--turf"); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke(); }
       if (q.num != null) { ctx.fillStyle = q.det ? "#ffffff" : col; ctx.fillText(String(q.num), x, y + 0.5); }
+      ctx.globalAlpha = 1;
     };
     sn.pl.filter((q) => q.def).forEach(dot); sn.pl.filter((q) => !q.def).forEach(dot);
     const br = Math.max(4.5, rr * 0.55);
@@ -553,23 +568,32 @@
     $("lg-att").textContent = teamName(p.away, false); $("lg-def").textContent = teamName(!p.away, false);
     drawBlurb();
     $("pshot").textContent = pct(an.p_shot);
-    $("pshot-sub").textContent = ed ? "With the positions you set" : "Where the ball is, plus how much of the danger the defense covers";
+    const nOff = Object.keys(an.offside || {}).length;
+    $("pshot-sub").textContent = an.penalty ? "A penalty kick: a shot for certain, at the usual penalty conversion"
+      : (ed ? "With the positions you set" : "Where the ball is, plus how much of the danger the defense covers")
+      + (an.live ? "" : ". Play is stopped here, so the keeper's position does not count")
+      + (an.live && an.moving && an.v_ball > 0.1 ? ". The ball is moving free, so the danger where it is counts for less" : "")
+      + (nOff ? `. ${nOff === 1 ? "One attacker is" : nOff + " attackers are"} probably offside (faded), so ${nOff === 1 ? "he counts" : "they count"} only as far as ${nOff === 1 ? "he" : "they"} may be onside` : "");
     const cov = xg ? an.cover_xg : an.cover_xt;
     $("cover").textContent = pct(cov);
     $("tcover").textContent = xg ? pct(an.typical) : "shown for the xG map";
     $("cover-fill").style.width = `${(100 * cov).toFixed(1)}%`;
     $("cover-mark").style.left = `${(100 * an.typical).toFixed(1)}%`; $("cover-mark").hidden = !xg;
+    $("xgnow").textContent = pct(an.xg_now);
     $("rd").textContent = `${(xg ? an.rd_xg : an.rd_xt).toFixed(3)} ${xg ? "xG" : "xT"}`;
-    $("tc").textContent = `${(xg ? an.tc_xg : an.tc_xt).toFixed(4)} ${xg ? "xG" : "xT"}`;
+    $("tc").textContent = `${(xg ? an.tc_left : an.tc_xt).toFixed(4)} ${xg ? "xG" : "xT"}`;
+    $("tc-label").textContent = !xg ? "Danger left open" : an.live ? "Danger left open, with the goal as guarded"
+      : "Danger left open (play stopped: the goal as usually guarded)";
     $("dgs").textContent = String(an.dgs);
-    $("whatif").hidden = !ed; $("reset").hidden = !ed; $("still-wrap").hidden = !ed;
+    $("whatif").hidden = !ed; $("reset").hidden = !ed; $("still-wrap").hidden = !ed; $("react-wrap").hidden = !ed;
     if (ed) {
       const line = (id, now, was, lowerIsGood) => {
         const dv = now - was, cls = Math.abs(dv) < 0.0005 ? "" : (dv < 0) === lowerIsGood ? "down" : "up";
         $(id).innerHTML = `<span class="${cls}"></span> <span class="was"></span>`;
         $(id).firstChild.textContent = pct(now); $(id).lastChild.textContent = `was ${pct(was)}`;
       };
-      line("wi-p", an.p_shot, base.p_shot, true); line("wi-c", an.cover_xg, base.cover_xg, false); line("wi-t", an.typical, base.typical, false);
+      line("wi-p", an.p_shot, base.p_shot, true); line("wi-x", an.xg_now, base.xg_now, true);
+      line("wi-c", an.cover_xg, base.cover_xg, false); line("wi-t", an.typical, base.typical, false);
     }
     $("hint").textContent = S.view === "3d" ? "Drag to turn the pitch. Hills are danger the defense leaves open."
       : ed ? "Dashed circles show where they really were." : "Drag any player, or the ball, to see what the model makes of a different position.";
@@ -699,6 +723,7 @@
   if (A.yaw != null && isFinite(+A.yaw)) S.yaw = +A.yaw;
   if (A.tilt != null && isFinite(+A.tilt)) S.tilt = clamp(+A.tilt, 0.3, 1.45);
   if (A.still === "1") { S.still = true; $("still").checked = true; }
+  if (A.adj === "1") { S.react = true; $("react").checked = true; }
   legendLayer();
   S.selftest = "selftest" in A;
   if (A.bare === "1") document.body.classList.add("bare");
@@ -721,16 +746,25 @@
 
   // ---------- #selftest (#selftest=all for every match): the browser's values against the Python package's ----------
   async function selftest(all) {
-    const out = { matches: [], rows: 0 }, fields = ["cover_xg", "cover_xt", "p_shot", "typical", "rd_xg", "rd_xt"];
+    const out = { matches: [], rows: 0 }, fields = ["cover_xg", "cover_xt", "p_shot", "typical", "rd_xg", "rd_xt", "xg_now", "rd_run_xg", "rd_run_xt"];
     const worst = Object.fromEntries(fields.map((k) => [k, 0])); let dgsDiff = 0, ms = 0;
     const ids = all ? IX.matches.map((x) => x.id) : [S.m.id];
     for (const id of ids) {
       const m = await DSV.loadMatch(id), K = 60, t0 = performance.now(), mw = Object.fromEntries(fields.map((k) => [k, 0]));
       for (let j = 0; j < K; j++) {
         const r = Math.floor((j + 0.5) * m.N / K), mo = DSV.moment(m, r, null), an = DSV.analyse(M, m, mo);
-        const got = { cover_xg: an.cover_xg, cover_xt: an.cover_xt, p_shot: an.p_shot, typical: an.typical, rd_xg: an.rd_xg, rd_xt: an.rd_xt };
+        const got = { cover_xg: an.cover_xg, cover_xt: an.cover_xt, p_shot: an.p_shot, typical: an.typical, rd_xg: an.rd_xg, rd_xt: an.rd_xt,
+                      xg_now: an.xg_now, rd_run_xg: an.rd_run_xg, rd_run_xt: an.rd_run_xt };
         for (const k of fields) mw[k] = Math.max(mw[k], Math.abs(got[k] - DSV.value(m, k, r)));
+        const dx = Math.abs(an.xg_now - DSV.value(m, "xg_now", r));
+        if (!out.worst || dx > out.worst.diff) out.worst = { diff: dx, r, frame: m.cols.frame[r], js: an.xg_now, py: DSV.value(m, "xg_now", r), ...an.debug };
         if (an.dgs !== m.cols.dgs[r]) dgsDiff++;
+        if (!an.live) out.breaks = (out.breaks || 0) + 1;
+        if (Object.keys(an.offside).length) out.offside = (out.offside || 0) + 1;
+        if (!an.keeper_trusted) out.unseen_keeper = (out.unseen_keeper || 0) + 1;
+        if (an.penalty) out.penalty = (out.penalty || 0) + 1;
+        if (an.moving) out.moving = (out.moving || 0) + 1;
+        if (mo.carrier != null && an.carrier !== mo.carrier) out.carrier_differs = (out.carrier_differs || 0) + 1;
       }
       ms += performance.now() - t0; out.rows += K;
       for (const k of fields) worst[k] = Math.max(worst[k], mw[k]);
@@ -744,10 +778,31 @@
     fire("pointerdown", sx, sy); fire("pointermove", sx - 15 * geom.sc, sy); fire("pointerup", sx - 15 * geom.sc, sy);
     const a1 = current();
     const dragTest = { player: q.num, moved: !!(S.edit && S.edit.ov[q.id]), p_shot: [+a0.an.p_shot.toFixed(4), +a1.an.p_shot.toFixed(4)], cover: [+a0.an.cover_xg.toFixed(4), +a1.an.cover_xg.toFixed(4)] };
+    // the empty net: the keeper sent to the halfway line, standing still
+    const gk = a0.mo.players.find((x) => x.def && x.gk);
+    S.edit = { r: S.r, ov: gk ? { [gk.id]: [0, gk.y] } : {}, ball: null }; const stillWas = S.still; S.still = true;
+    const a2 = current(); S.still = stillWas;
+    const keeperTest = { live: a0.an.live, p_shot: [+a0.an.p_shot.toFixed(4), +a2.an.p_shot.toFixed(4)],
+                         cover: [+a0.an.cover_xg.toFixed(4), +a2.an.cover_xg.toFixed(4)], xg_now: [+a0.an.xg_now.toFixed(4), +a2.an.xg_now.toFixed(4)] };
+    // the defense adjusts: the ball 10 m nearer goal, then one defender dragged 10 m up the pitch
+    const wasR = S.react; S.react = true;
+    const shift = (mo) => { const d = mo.players.filter((x) => x.def && !x.gk && !x.moved); return d.reduce((t, x) => t + x.x - x.ox, 0) / Math.max(d.length, 1); };
+    S.edit = { r: S.r, ov: {}, ball: [a0.mo.ball[0] + 10, a0.mo.ball[1]] };
+    const a3 = current();
+    const q2 = a0.mo.players.find((x) => x.def && !x.gk);
+    S.edit = { r: S.r, ov: { [q2.id]: [q2.x + 10, q2.y] }, ball: null };
+    const a4 = current();
+    S.react = wasR;
+    const reactTest = { block_after_ball_10m: +shift(a3.mo).toFixed(2), mates_after_defender_10m: +shift(a4.mo).toFixed(2),
+                        p_shot_ball_10m: [+a0.an.p_shot.toFixed(4), +a3.an.p_shot.toFixed(4)] };
     S.edit = null; draw();
     const el = $("selftest"); el.hidden = false;
-    el.textContent = "SELFTEST " + JSON.stringify({ matches: out.matches.length, rows: out.rows, ms_per_row: +(ms / out.rows).toFixed(1),
-      max_abs_diff: Object.fromEntries(Object.entries(worst).map(([a, b]) => [a, +b.toExponential(2)])), dgs_differ: dgsDiff, drag: dragTest, per_match: out.matches });
+    el.textContent = "SELFTEST " + JSON.stringify({ matches: out.matches.length, rows: out.rows, breaks: out.breaks || 0,
+      offside_rows: out.offside || 0, unseen_keeper_rows: out.unseen_keeper || 0, penalty_rows: out.penalty || 0,
+      moving_rows: out.moving || 0, carrier_differs: out.carrier_differs || 0,
+      ms_per_row: +(ms / out.rows).toFixed(1),
+      max_abs_diff: Object.fromEntries(Object.entries(worst).map(([a, b]) => [a, +b.toExponential(2)])), dgs_differ: dgsDiff, drag: dragTest,
+      keeper_out: keeperTest, react: reactTest, per_match: out.matches, worst_xg_now: out.worst });
     document.title = "SELFTEST DONE";
   }
 })();

@@ -68,7 +68,7 @@ FRAME_MEASURES = {
 # Data
 # --------------------------------------------------------------------------- #
 def load_frames():
-    parts = [pd.read_csv(f) for f in sorted((DERIVED / "threat").glob("*_frames.csv.gz"))]
+    parts = [pd.read_csv(f, low_memory=False) for f in sorted((DERIVED / "threat").glob("*_frames.csv.gz"))]
     return pd.concat(parts, ignore_index=True)
 
 

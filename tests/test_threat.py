@@ -120,3 +120,32 @@ def test_comparison_measures():
     only_att = state([[20, 5], [40, -10]], [True, True], ball=(20, 5))
     r = T.frame_threat(only_att, True, GRID, Meta(), comparisons=comps)
     assert r["tc_voronoi"] == pytest.approx(r["rd"])                 # attack nearest everywhere
+
+
+def test_the_carrier_run_columns_match_frame_threat():
+    """add_carrier_run (from the tracking alone) gives what frame_threat gives with the carrier's past velocity."""
+    from dsv import value as V, xg
+    rows, ball = [], []
+    for f in range(10):
+        rows += [dict(frame=f, player_id=1, is_home=False, x=-20.0 - 0.6 * f, y=3.0 + 0.2 * f),   # away attacks -x
+                 dict(frame=f, player_id=2, is_home=False, x=-35.0, y=-12.0),
+                 dict(frame=f, player_id=3, is_home=True, x=-30.0, y=2.0),
+                 dict(frame=f, player_id=4, is_home=True, x=-45.0, y=0.0)]
+        ball.append(dict(frame=f, bx=-20.5 - 0.6 * f, by=3.0 + 0.2 * f))
+    pl, ball = pd.DataFrame(rows), pd.DataFrame(ball)
+    fr = pd.DataFrame(dict(match_id=7, possession_id=1, frame=[8], attacking_home=[False]))
+    out = T.add_carrier_run(fr, pl, ball, Meta()).iloc[0]
+    v, pid = V.carrier_runs(pl, ball, [8], [False], fps=10.0)
+    assert pid[0] == 1 and v[0] == pytest.approx([-6.0, 2.0])
+    assert out["carrier_vx"] == pytest.approx(6.0) and out["carrier_vy"] == pytest.approx(-2.0)   # attacking frame
+    s8 = pl[pl["frame"] == 8]
+    st = state(s8[["x", "y"]].to_numpy(), s8["is_home"].to_numpy(), ball=ball.iloc[8][["bx", "by"]].to_numpy(float))
+    grid = PC.make_grid(105, 68, 2.0)
+    r = T.frame_threat(st, False, grid, Meta(), comparisons=T.Comparisons(values={"xg_here": xg.xg_from_here}),
+                       carrier_vel=v[0])
+    assert out["rd_run"] == pytest.approx(r["rd_run"], rel=1e-9)
+    assert out["rd_run_xg_here"] == pytest.approx(r["rd_run_xg_here"], rel=1e-9)
+    # running towards the goal he attacks (-x) raises the reachable danger against standing still
+    r0 = T.frame_threat(st, False, grid, Meta(), comparisons=T.Comparisons(values={"xg_here": xg.xg_from_here}),
+                        carrier_vel=np.zeros(2))
+    assert r["rd_run_xg_here"] > r0["rd_run_xg_here"]

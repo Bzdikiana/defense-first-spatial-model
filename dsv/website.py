@@ -101,7 +101,7 @@ def compute_frames(meta, players, ball, events, phases, vmax: dict, model: T.Thr
     frame table of `dsv.threat.match_threat` with the xG-from-here map."""
     poss = T.team_possessions(events, meta)
     frames = T.match_threat(players, ball, poss, meta, vmax, model, step=2, phases=phases,
-                            comparisons=T.Comparisons(values={"xg_here": xg.xg_from_here}))
+                            comparisons=T.Comparisons(values={"xg_here": xg.xg_from_here}, guard=True))
     return poss, frames
 
 
@@ -166,8 +166,9 @@ def match_payload(meta, players, ball, events, frames: pd.DataFrame, poss: pd.Da
                   moments: Optional[pd.DataFrame] = None, grades: Optional[dict] = None,
                   model: T.ThreatModel = T.ThreatModel()) -> dict:
     """Everything the explorer needs for one match. `frames` is a
-    `match_threat` table with the xg_here comparison and phases."""
-    f = DF.add_cover_columns(frames.dropna(subset=["rd", "rd_xg_here", "tc_xg_here", "cover", "ball_x", "ball_y"]))
+    `match_threat` table with the guarded xg_here comparison and phases."""
+    f = DF.add_cover_columns(frames.dropna(subset=["rd", "rd_xg_here", "tc_xg_here", "tc_xg_guard", "cover",
+                                                   "ball_x", "ball_y"]))
     f = f[f["rd"] > 0]
     f["p_shot"] = DF.OPEN_DATA_TWO_PART.predict(f)
     f["typical"] = DF.OPEN_DATA_TYPICAL_COVER.predict(f)
@@ -183,12 +184,17 @@ def match_payload(meta, players, ball, events, frames: pd.DataFrame, poss: pd.Da
     S = len(slots)
     X, Y, VX, VY = (np.zeros((S, n)) for _ in range(4))
     ST = np.zeros((S, n), np.uint8)
+    gk_since = np.full(n, 255, np.uint8)            # the defending keeper's time out of view, 0.1 s; 255 = no keeper
+    ah = f["attacking_home"].astype(bool).to_numpy()
     for r, i in enumerate(idx):
         a, b = fx.start[i], fx.end[i]
         s = np.searchsorted(slots, fx.pid[a:b])
         X[s, r], Y[s, r] = fx.pos[a:b, 0], fx.pos[a:b, 1]
         VX[s, r], VY[s, r] = fx.vel[a:b, 0], fx.vel[a:b, 1]
         ST[s, r] = np.where(fx.det[a:b], 2, 1)
+        k = np.flatnonzero(fx.gk[a:b] & (fx.home[a:b] != ah[r]))
+        if len(k):
+            gk_since[r] = min(int(round(10 * fx.since_seen[a + k[0]])), 254)
     present = ST > 0
     bxy = fx.ball.reindex(f["frame"]).to_numpy(float)
 
@@ -204,13 +210,29 @@ def match_payload(meta, players, ball, events, frames: pd.DataFrame, poss: pd.Da
     pk.add("bx", bxy[:, 0], "<i2", delta=True, scale=100)
     pk.add("by", bxy[:, 1], "<i2", delta=True, scale=100)
     for name, col in (("cover_xg", "cover_xg_here"), ("cover_xt", "cover"), ("p_shot", "p_shot"),
-                      ("typical", "typical")):
+                      ("typical", "typical"), ("xg_now", "xg_now")):
         pk.add(name, f[col].clip(0, 1), "<u2", scale=65535)
     pk.add("rd_xg", f["rd_xg_here"], "<f4")
     pk.add("rd_xt", f["rd"], "<f4")
+    pk.add("rd_run_xg", f["rd_run_xg_here"], "<f4")
+    pk.add("rd_run_xt", f["rd_run"], "<f4")
     pk.add("dgs", f["def_goal_side"], "<u1")
     pk.add("phase", f["phase"].fillna("none").map({p: k for k, p in enumerate(phases)}) if "phase" in f
            else np.zeros(n), "<u1")
+    # the ball's state (cm/s and cm; 65535 = not tracked), the keeper's time out of view, penalty kicks
+    for name, col in (("bspd", "ball_speed"), ("bz", "ball_height")):
+        v = f[col].to_numpy(float) if col in f else np.full(n, np.nan)
+        pk.add(name, np.where(np.isfinite(v), np.clip(np.round(v * 100), 0, 65534), 65535), "<u2")
+    pk.add("gks", gk_since, "<u1")
+    pk.add("pen", DF.is_penalty(f).astype(np.uint8), "<u1")
+    # the carrier's run (dsv.threat.match_threat): his roster slot (255: none) and his velocity from past
+    # positions only, tracking frame, cm/s
+    sg = np.where(ah, 1.0, -1.0)
+    cid = f["carrier_id"].fillna(-1).astype(np.int64).to_numpy()
+    k = np.clip(np.searchsorted(slots, cid), 0, S - 1)
+    pk.add("cid", np.where(slots[k] == cid, k, 255), "<u1")
+    pk.add("cvx", sg * f["carrier_vx"].fillna(0.0).to_numpy(float), "<i2", delta=True, scale=100)
+    pk.add("cvy", sg * f["carrier_vy"].fillna(0.0).to_numpy(float), "<i2", delta=True, scale=100)
 
     periods = sorted(meta.periods)
     roster = []
@@ -252,6 +274,15 @@ def match_payload(meta, players, ball, events, frames: pd.DataFrame, poss: pd.Da
 # --------------------------------------------------------------------------- #
 # The site
 # --------------------------------------------------------------------------- #
+# How a defense adjusts, for the explorer's "the defense adjusts" option, measured on every moment of the 20
+# matches with the defending outfield players in the attacking frame (fitted outside the pipeline so far):
+# block   the centre of the defending outfield players moves 0.62 m up or down and 0.39 m across per metre the
+#         ball moves (held out by match it places the block within 10 m, against 21 m for a fixed block);
+# mates   with one defender off his usual spot (beyond the block's move), each team-mate is off his by 0.68 m up
+#         or down and 0.32 m across per metre: lines move together. An association, not a cause.
+DEFENSE_REACTION = dict(block=(0.62, 0.39), mates=(0.68, 0.32))
+
+
 def model_constants(model: T.ThreatModel = T.ThreatModel()) -> dict:
     prm, tr = model.params, model.transition
     return dict(
@@ -260,6 +291,22 @@ def model_constants(model: T.ThreatModel = T.ThreatModel()) -> dict:
                 lead=3.5, check_every=4),
         transition=dict(weights=list(map(float, tr.weights)), mu_x=list(map(float, tr.mu_x)),
                         sx=list(map(float, tr.sx)), sy=list(map(float, tr.sy))),
+        xg=dict(coef=list(map(float, xg.OPEN_DATA_XG["coef"])), press=float(xg.TYPICAL_SHOT_CONTEXT["press_dist"]),
+                close=float(xg.TYPICAL_SHOT_CONTEXT["n_close"]), off_max=xg.GK_OFF_LINE_MAX, dist_max=xg.GK_DIST_GOAL_MAX,
+                ahead=list(xg.KEEPER_AHEAD), unknown=[xg.GK_UNKNOWN["gk_off_line"], xg.GK_UNKNOWN["gk_dist_goal"]],
+                post_y=xg.POST_Y, keeper=dict(ball_dist=list(map(float, xg.TYPICAL_KEEPER_DEPTH["ball_dist"])),
+                                              depth=list(map(float, xg.TYPICAL_KEEPER_DEPTH["depth"]))),
+                ctx={k: float(xg.TYPICAL_SHOT_CONTEXT[k]) for k in xg.GUARD_FEATURES},
+                cover={k: float(v) for k, v in xg.GOAL_COVER.items()}, aim_error=xg.AIM_ERROR,
+                penalty=xg.PENALTY_XG),
+        offside=dict(margin=T.OFFSIDE_MARGIN_M, sd=T.OFFSIDE_SD_M, counts=T.ONSIDE_COUNTS),
+        react=dict(block=list(DEFENSE_REACTION["block"]), mates=list(DEFENSE_REACTION["mates"])),
+        unseen_half_life=T.UNSEEN_HALF_LIFE_S,
+        run=dict(mix=model.run.mix, run=model.run.run, scale=model.run.scale_mps, lag=model.run.lag_s),
+        situation=dict(names=list(DF.SITUATION), fill={k: float(v) for k, v in DF.SITUATION_FILL.items()},
+                       groups=list(DF._groups(DF.OPEN_DATA_TWO_PART.situation)),
+                       typical_groups=list(DF._groups(DF.OPEN_DATA_TYPICAL_COVER.situation)),
+                       moving=dict(height=DF.MOVING_HEIGHT_M, speed=DF.MOVING_SPEED_MPS, att=DF.MOVING_ATT_M)),
         two_part=list(map(float, DF.OPEN_DATA_TWO_PART.coef)), typical=list(map(float, DF.OPEN_DATA_TYPICAL_COVER.coef)),
         cover_coef=float(DF.OPEN_DATA_TWO_PART.cover_effect), goal_x=DF.OPEN_DATA_TWO_PART.length / 2, eps=DF.EPS,
         horizon_s=5, mean_shots_prevented=DF.OPEN_DATA_MEAN_SHOTS_PREVENTED)
@@ -283,6 +330,12 @@ def build_site(out: str | Path, match_ids: Optional[Iterable[int]] = None, data_
     shutil.copytree(WEB, out, dirs_exist_ok=True)
     (out / "data").mkdir(exist_ok=True)
     if static_only:                       # pages and scripts only, keep the match data already there
+        idx = out / "data" / "index.js"
+        if idx.exists():                  # the model's constants come from the code: refresh them too
+            s = idx.read_text(encoding="utf-8").strip()
+            body = json.loads(s[len("DSV.setIndex("):-2])
+            body["model"] = model_constants()
+            idx.write_text(_js("DSV.setIndex", body), encoding="utf-8")
         if zip_:
             shutil.make_archive(str(out), "zip", root_dir=out.parent, base_dir=out.name)
         return out
@@ -302,7 +355,9 @@ def build_site(out: str | Path, match_ids: Optional[Iterable[int]] = None, data_
         cache_f, cache_p = derived / "threat" / f"{mid}_frames.csv.gz", derived / "threat" / f"{mid}_possessions.csv"
         if vt is not None and cache_f.exists() and cache_p.exists() and (vt["match_id"] == mid).any():
             vmax = PC.vmax_lookup(vt, mid)
-            frames, poss = pd.read_csv(cache_f), pd.read_csv(cache_p)
+            frames, poss = pd.read_csv(cache_f, low_memory=False), pd.read_csv(cache_p)
+            if "rd_run" not in frames.columns:          # a cache from before the carrier's run was recorded
+                frames = T.add_carrier_run(frames, players, ball, meta)
             how = "cached values"
         else:
             vmax = PC.vmax_lookup(PC.vmax_table(D.compute_v95(players, meta), floors=PC.SKILLCORNER_VMAX_FLOORS), mid)

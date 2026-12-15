@@ -47,7 +47,7 @@ FOCAL = 1925299
 N_BOOT = 2000
 # per-frame comparison measures kept for the shot-prediction test
 EXTRA = ["space_m2", "tc_no_access", "tc_voronoi", "tc_xg_here", "rd_xg_here", "tc_iso_access",
-         "def_goal_side"]
+         "def_goal_side", "tc_xg_guard", "xg_now"]
 
 
 def load(mid):
@@ -65,7 +65,7 @@ def comparisons():
     trs = pd.read_pickle(DERIVED / "value_tables.pkl")[2]
     iso = V.fit_transition(trs, k=1, isotropic=True)
     return T.Comparisons(values={"xg_here": xg.xg_from_here},
-                         transitions={"iso_access": iso})
+                         transitions={"iso_access": iso}, guard=True)
 
 
 def match_tables(mid, vt, xgs, comps):
@@ -73,7 +73,23 @@ def match_tables(mid, vt, xgs, comps):
     f_path, p_path = CACHE / f"{mid}_frames.csv.gz", CACHE / f"{mid}_possessions.csv"
     meta = D.load_match_metadata(DATA_DIR / "matches" / str(mid), mid)
     if f_path.exists() and p_path.exists() and not os.environ.get("REBUILD"):
-        return meta, pd.read_csv(f_path), pd.read_csv(p_path)
+        frames, poss = pd.read_csv(f_path, low_memory=False), pd.read_csv(p_path)
+        no_state = "ball_speed" not in frames.columns or "penalty" not in poss.columns
+        no_run = "rd_run" not in frames.columns
+        if no_state or no_run:
+            # a table from before the ball's state or the carrier's run was recorded: add them from the
+            # tracking alone (neither needs pitch control)
+            meta, players, ball, events, _ = load(mid)
+            if no_state:
+                poss = T.team_possessions(events, meta, xgs)
+                frames = T.add_ball_state(frames, players, ball, poss, meta.fps)
+            if no_run:
+                frames = T.add_carrier_run(frames, players, ball, meta)
+            frames.to_csv(f_path, index=False)
+            poss.to_csv(p_path, index=False)
+            print(f"  {mid}: added the {'ball state' if no_state else ''}{' and ' if no_state and no_run else ''}"
+                  f"{'carrier run' if no_run else ''} to the cached frames", flush=True)
+        return meta, frames, poss
     meta, players, ball, events, phases = load(mid)
     poss = T.team_possessions(events, meta, xgs)
     t0 = time.perf_counter()
@@ -103,7 +119,9 @@ def accuracy_check(vt, n=100, seed=0):
         if not fx.has(f) or not np.isfinite(fx.ball.loc[f]).all():
             continue
         s, ah = fx.state(f), bool(p["attacking_home"])
-        t0 = time.perf_counter(); fast = T.frame_threat(s, ah, grid_fast, meta, fast_model)["tc"]; t_fast = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        fast = T.frame_threat(s, ah, grid_fast, meta, fast_model, offside=False)["tc"]     # like for like
+        t_fast = time.perf_counter() - t0
         sg = 1.0 if ah else -1.0
         t0 = time.perf_counter()
         r = PC.pitch_control(s, grid_full, full_params)
@@ -343,12 +361,12 @@ def write_report(acc, frames, ps, pe, fl, fl_boot, within, by_phase, pl_auc, pl_
     w("")
 
     w("## Computing it fast enough\n")
-    w("Full resolution (1 m grid, 0.04 s steps) takes about a quarter of a second per frame, two hours per "
-      "match. The match-long computation uses a 2 m grid, 0.08 s steps, and starts each spot's race just "
+    w("Full resolution (1 m grid, 0.04 s steps) is too slow to run five times a second over 20 matches. "
+      "The match-long computation uses a 2 m grid, 0.08 s steps, and starts each spot's race just "
       "before the first player could plausibly arrive, dropping spots once decided. Checked against the "
       f"full computation on {len(acc)} sampled frames: median relative error **{acc['rel_err'].median():.2%}**, "
       f"maximum {acc['rel_err'].max():.2%}; {acc['t_fast'].median() * 1000:.0f} ms vs "
-      f"{acc['t_full'].median() * 1000:.0f} ms per frame.\n")
+      f"{acc['t_full'].median() * 1000:.0f} ms per frame on the machine and load of this run.\n")
 
     w("## Frame by frame\n")
     w(f"Typical values: TC median {frames['tc'].median():.4f} (90th percentile {frames['tc'].quantile(.9):.4f}); "

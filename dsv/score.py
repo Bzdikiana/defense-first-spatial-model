@@ -85,7 +85,7 @@ def score_match(match_id: int, data_dir: str | Path = "data", top: Optional[int]
     vmax = PC.vmax_lookup(PC.vmax_table(D.compute_v95(players, meta), floors=PC.SKILLCORNER_VMAX_FLOORS), match_id)
     poss = T.team_possessions(D.load_events(md, match_id), meta)
     frames = T.match_threat(players, ball, poss, meta, vmax, step=step, phases=D.load_phases(md, match_id),
-                            comparisons=T.Comparisons(values={"xg_here": xg.xg_from_here}))
+                            comparisons=T.Comparisons(values={"xg_here": xg.xg_from_here}, guard=True))
     f = DF.shot_frames(frames, poss, meta.fps)
     moments = describe_moments(DF.critical_moments(f, model, typical, top=top), meta)
     f["typical_cover"] = typical.predict(f)

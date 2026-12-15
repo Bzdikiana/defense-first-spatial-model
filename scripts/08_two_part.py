@@ -80,12 +80,16 @@ def boot_mean_by_match(df, col, n=2000):
 # --------------------------------------------------------------------------- #
 def decomposition(f, phases, n_boot=100):
     """logit P(shot in 5 s) = controls + b_rd log RD + b_def log(1 - cover).
-    Threat Conceded assumes b_rd = b_def."""
+    Threat Conceded assumes b_rd = b_def. The controls include the ball's state
+    but not the rest of the situation: the carrier's run and the danger terms
+    are themselves measures of the ball's danger, so they would take b_rd's
+    place."""
     y = f["y"].to_numpy()
     out = {}
     for name, rd, cov in (("xT", "rd", "cover"), ("xG from here", "rd_xg_here", "cover_xg_here")):
         X = np.column_stack([f["t_in_possession"], f["def_goal_side"], *phase_dummies(f, phases),
-                             np.log(np.maximum(f[rd], EPS)), np.log(np.maximum(1 - f[cov], 1e-4))])
+                             DF.situation_features(f, ("state",)), np.log(np.maximum(f[rd], EPS)),
+                             np.log(np.maximum(1 - f[cov], 1e-4))])
         c = M.fit_logistic(X, y)
         mids = f["match_id"].unique()
         groups = f.groupby("match_id").indices
@@ -112,19 +116,98 @@ def frame_cover_tests(f, phases):
             base.append(DF.logit(d[cover])[:, None])
         return np.column_stack(base)
 
-    out, oof_main = {}, None
+    out, oof_main, guard = {}, None, {}
     box = f[~f["in_box"] & (f["y"] == 0)].reset_index(drop=True)
     for label, d, ycol in (("shot within 5 s", f, "y"), ("ball into the box within 5 s", box, "box_next")):
         y = d[ycol].to_numpy()
         p0 = s07.lomo(d, X(d, None), y)
-        for cov, cl in (("cover", "xT"), ("cover_xg_here", "xG from here")):
+        oofs = {}
+        for cov, cl in (("cover", "xT"), ("cover_xg_space", "xG from here, reaching the ball only"),
+                        ("cover_xg_guard", "xG from here, guarding counted in every frame"),
+                        ("cover_xg_here", "xG from here, guarding counted in live play")):
             p1 = s07.lomo(d, X(d, cov), y)
+            oofs[cov] = p1
             b = s07.boot_diff(d, y, p1, p0, with_auc=False)
             out[(label, cl)] = dict(n=len(d), rate=y.mean(), ll0=M.log_loss(y, p0), ll1=M.log_loss(y, p1),
                                     auc0=M.auc(y, p0), auc1=M.auc(y, p1), **b)
             if ycol == "y" and cov == "cover_xg_here":
                 oof_main = (p0, p1)
-    return out, oof_main
+        # the guarding's own coefficient on top of reaching the ball, in live play and in breaks
+        gt = np.log(np.maximum(d["tc_xg_guard"], EPS) / np.maximum(d["tc_xg_here"], EPS)).to_numpy()[:, None]
+        Xf = np.column_stack([X(d, "cover_xg_space"), gt])
+        live = DF.is_live(d)
+        guard[label] = dict(
+            every_vs_space=s07.boot_diff(d, y, oofs["cover_xg_guard"], oofs["cover_xg_space"], with_auc=False),
+            live_vs_space=s07.boot_diff(d, y, oofs["cover_xg_here"], oofs["cover_xg_space"], with_auc=False),
+            coef_live=M.fit_logistic(Xf[live], y[live])[-1], coef_break=M.fit_logistic(Xf[~live], y[~live])[-1])
+    return out, oof_main, guard
+
+
+SITUATION_STEPS = ((), ("state",), ("state", "run"), ("state", "run", "danger"))
+
+
+def situation_tests(f, phases):
+    """What the ball's situation beyond its position adds (`dsv.defense.situation_features`), one group at a
+    time on top of cover: the ball's state (live play or a break, its speed and height, the nearest attacker),
+    the carrier's run, and the state where the ball is dangerous; cover's increment without and with the
+    whole situation; all held out by match. Then held-out calibration where the edge cases sit: breaks, and
+    great chances by how close the nearest attacker is to the ball."""
+    y = f["y"].to_numpy()
+    ph = np.column_stack(phase_dummies(f, phases))
+
+    def X(situation, cover):
+        parts = [DF.design(f, DF.FRAME_CONTROLS, None, situation=situation), ph]
+        if cover:
+            parts.append(DF.logit(f["cover_xg_here"])[:, None])
+        return np.column_stack(parts)
+
+    full, none = SITUATION_STEPS[-1], SITUATION_STEPS[0]
+    oof = {(g, True): s07.lomo(f, X(g, True), y) for g in SITUATION_STEPS}
+    oof[(none, False)] = s07.lomo(f, X(none, False), y)
+    oof[(full, False)] = s07.lomo(f, X(full, False), y)
+    bd = lambda a, b: s07.boot_diff(f, y, oof[a], oof[b], with_auc=False)  # noqa: E731
+    res = dict(state=bd((SITUATION_STEPS[1], True), (none, True)),
+               run=bd((SITUATION_STEPS[2], True), (SITUATION_STEPS[1], True)),
+               danger=bd((full, True), (SITUATION_STEPS[2], True)),
+               situation=bd((full, True), (none, True)),
+               cover_without=bd((none, True), (none, False)), cover_with=bd((full, True), (full, False)),
+               coef_without=M.fit_logistic(X(none, True), y)[-1], coef_with=M.fit_logistic(X(full, True), y)[-1],
+               auc={g: M.auc(y, oof[(g, True)]) for g in SITUATION_STEPS})
+    d = f.assign(p_none=oof[(none, True)], p_old=oof[(SITUATION_STEPS[1], True)], p_new=oof[(full, True)])
+    live = DF.is_live(d)
+    rows = [("a break in play", ~live), ("live play", live)]
+    big = live & (d["xg_now"] >= 0.3).to_numpy()
+    a = d["att_to_ball"].to_numpy()
+    rows += [("live, a shot from the ball worth 0.3 xG or more, an attacker within 1 m of it", big & (a <= 1)),
+             ("the same, the nearest attacker 1 to 4 m away", big & (a > 1) & (a <= 4)),
+             ("the same, no attacker within 4 m (a ball in flight or loose)", big & (a > 4))]
+    res["calibration"] = pd.DataFrame([dict(group=lab, n=int(m.sum()), observed=float(d.loc[m, "y"].mean()),
+                                            none=float(d.loc[m, "p_none"].mean()),
+                                            before=float(d.loc[m, "p_old"].mean()), now=float(d.loc[m, "p_new"].mean()))
+                                       for lab, m in rows])
+    return res
+
+
+def breaks_profile(f):
+    """What the frames without a phase of play are, and how open the goal looks
+    in them against live play (final third): shot rate by the danger left with
+    the actual guarding over the danger left with a typical keeper."""
+    live = DF.is_live(f)
+    off = ((f["ball_x"].abs() > 52.5) | (f["ball_y"].abs() > 34)).to_numpy()
+    nodet = ~f["ball_detected"].astype(bool).to_numpy()
+    prof = {k: dict(frames=int(m.sum()), off=off[m].mean(), nodet=nodet[m].mean(), shot=f["y"].to_numpy()[m].mean())
+            for k, m in (("live play", live), ("break (no phase of play)", ~live))}
+    r = np.exp(np.log(np.maximum(f["tc_xg_guard"], EPS) / np.maximum(f["tc_xg_here"], EPS)).to_numpy())
+    ft = (f["ball_x"] > 17.5).to_numpy()
+    bins = ((0, 1, "guarded as usual or better"), (1, 2, "up to twice the danger left"),
+            (2, np.inf, "more than twice"))
+    rates = []
+    for lo, hi, lab in bins:
+        m = ft & (r > lo) & (r <= hi)
+        rates.append(dict(open=lab, live_n=int((m & live).sum()), live_rate=f["y"].to_numpy()[m & live].mean(),
+                          break_n=int((m & ~live).sum()), break_rate=f["y"].to_numpy()[m & ~live].mean()))
+    open_ft = ft & (r > np.e)
+    return prof, pd.DataFrame(rates), float((~live)[open_ft].mean()), int(open_ft.sum())
 
 
 def heterogeneity(f, oof):
@@ -254,11 +337,15 @@ def shots_prevented_lomo(f, metas):
 
 
 def cover_effect_figure(model, typical, f, values):
-    """P(shot within 5 s) against the defense's cover, three ball positions."""
+    """P(shot within 5 s) against the defense's cover, three ball positions, in
+    live play with the ball's state at its live-play median and the carrier
+    standing still."""
     L, W = 105.0, 68.0
     cells = PC.make_grid(L, W, 2.0).cells
     xt = V.zone_value_at(V.OPEN_DATA_XT, cells[:, 0] / L + 0.5, cells[:, 1] / W + 0.5)
     xgh = values(cells, L, W)
+    live = f[DF.is_live(f)]
+    state = {c: float(live[c].median()) for c in ("ball_speed", "ball_height", "att_to_ball")}
     spots = [("edge of the box, central (x = 34 m)", 34.0, 0.0),
              ("wide in the final third (x = 30 m, y = 25 m)", 30.0, 25.0),
              ("halfway line, central (x = 0 m)", 0.0, 0.0)]
@@ -266,9 +353,13 @@ def cover_effect_figure(model, typical, f, values):
     cov = np.linspace(0.30, 0.97, 60)
     for (lab, x, y), col in zip(spots, ["#c0392b", "#e67e22", "#2c7fb8"]):
         d = pd.DataFrame({"ball_x": x, "ball_y": y, "t_in_possession": f["t_in_possession"].median(),
-                          "def_goal_side": f["def_goal_side"].median(), "cover_xg_here": cov})
+                          "def_goal_side": f["def_goal_side"].median(), "cover_xg_here": cov, **state})
         d["rd"] = DF.reachable_danger(d["ball_x"], d["ball_y"], cells, xt, L, W)
         d["rd_xg_here"] = DF.reachable_danger(d["ball_x"], d["ball_y"], cells, xgh, L, W)
+        # the carrier standing still
+        d["rd_run"] = DF.reachable_danger(d["ball_x"], d["ball_y"], cells, xt, L, W, run=V.OPEN_DATA_CARRIER_RUN)
+        d["rd_run_xg_here"] = DF.reachable_danger(d["ball_x"], d["ball_y"], cells, xgh, L, W,
+                                                  run=V.OPEN_DATA_CARRIER_RUN)
         ax.plot(cov, 100 * model.predict(d), color=col, lw=2, label=lab)
         t = typical.predict(d.iloc[:1])[0]
         ax.plot([t], [100 * model.predict(d.iloc[:1], cover=np.array([t]))[0]], "o", color=col)
@@ -321,7 +412,13 @@ def main():
 
     dec = decomposition(f, phases)
     print("decomposition", dec, flush=True)
-    ft, oof = frame_cover_tests(f, phases)
+    ft, oof, guard = frame_cover_tests(f, phases)
+    print("guarding", guard, flush=True)
+    brk = breaks_profile(f)
+    print("breaks", brk, flush=True)
+    sit = situation_tests(f, phases)
+    print("situation", {k: v for k, v in sit.items() if k != "calibration"}, flush=True)
+    print(sit["calibration"].round(3).to_string(index=False), flush=True)
     print("frame tests done", flush=True)
     het = heterogeneity(f, oof)
     p = DF.possession_moments(f, poss, FPS).dropna(subset=["cover_at_peak", "cover_xg_here_at_peak"]
@@ -341,11 +438,14 @@ def main():
     values = _load("s06", ROOT / "scripts" / "06_threat.py").comparisons().values["xg_here"]
     cover_effect_figure(model, typical, f, values)
     engagement_figure(eng)
-    write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp)
+    write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp, guard, brk, sit)
+    print("OPEN_DATA_TWO_PART coef:", [float(c) for c in model.coef])
+    print("OPEN_DATA_TYPICAL_COVER coef:", [float(c) for c in typical.coef])
+    print("mean shots prevented per team-match:", float(sp["shots_prevented"].mean()))
     print("done", flush=True)
 
 
-def write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp):
+def write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp, guard, brk, sit):
     L = []
     w = L.append
     w("# The two-part model: the ball's situation and the defense's cover\n")
@@ -355,24 +455,114 @@ def write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp):
     w("## 1. Why the product failed\n")
     w("Threat Conceded multiplies reachable danger (where the ball is and can go) by the share the defense "
       "leaves uncovered, so log TC = log RD + log(1 − cover). In a model of a shot within 5 s, that forces "
-      "both to carry the same coefficient. Fitted freely (with time in possession, defenders goal-side "
-      "and phase controls; 95% match-bootstrap intervals):\n")
+      "both to carry the same coefficient. Fitted freely (with time in possession, defenders goal-side, "
+      "phase and the ball's state as controls; 95% match-bootstrap intervals):\n")
     w("| danger map | coefficient on log RD (situation) | coefficient on log(1 − cover) (defense) | ratio defense / situation |")
     w("|---|---|---|---|")
     for k, d in dec.items():
         w(f"| {k} | {d['b_rd']:.2f} [{d['b_rd_lo']:.2f}, {d['b_rd_hi']:.2f}] | {d['b_def']:.2f} "
           f"[{d['b_def_lo']:.2f}, {d['b_def_hi']:.2f}] | {d['ratio_lo']:.2f} to {d['ratio_hi']:.2f} |")
-    w("\nThe product is right only if the ratio is 1. The defense's share matters, but with a weight of its own, "
-      "so it has to enter the model separately.\n")
+    xt, xgh = dec["xT"], dec["xG from here"]
+    w("\nThe product is right only if the ratio is 1. Under xT, the danger map of the pre-declared test, it is "
+      f"{xt['ratio_lo']:.2f} to {xt['ratio_hi']:.2f}: the ball's situation weighs about "
+      f"{xt['b_rd'] / xt['b_def']:.1f} times as much as the defense's share, and the product buries the defense. "
+      + ("Under xG from here, whose cover counts the goal's guarding, the interval reaches 1. "
+         if xgh["ratio_lo"] <= 1 <= xgh["ratio_hi"] else "")
+      + "Cover enters the model with a weight of its own, whatever the map.\n")
     w("## 2. Cover with its own coefficient\n")
     w("Held out by match. The baseline describes where the ball is flexibly (distance and its square, "
-      "goal-mouth angle, |y|, x, log reachable danger under both maps) with time in possession, defenders "
-      "goal-side and phase of play. Negative differences mean cover helps.\n")
+      "goal-mouth angle, |y|, x, log reachable danger under both maps) and the rest of its situation (the "
+      "ball's state, the carrier's run, and the state where the ball is dangerous: "
+      "`dsv.defense.situation_features`, below), with time in possession, defenders goal-side and phase of "
+      "play. Negative differences mean cover helps.\n")
+    s, cw, cwo = sit["situation"], sit["cover_with"], sit["cover_without"]
+    st_, rn, dg = sit["state"], sit["run"], sit["danger"]
+    au = sit["auc"]
+    ci = lambda d: f"{d['dll']:+.4f} [{d['dll_lo']:+.4f}, {d['dll_hi']:+.4f}]"  # noqa: E731
+    w("**The ball's situation beyond its position.** A ball at a striker's feet in front of goal, a cross flying "
+      "through the same spot with nobody on it, and a ball waiting for a throw-in are different moments. The "
+      "situation describes the attack's side of the moment in three parts, each added on top of the one before "
+      "(with cover in the model; held-out log loss, AUC after):\n")
+    w("| added | what it is | difference [95%] | AUC |")
+    w("|---|---|---|---|")
+    w(f"| the ball's state | live play or a break, the ball's speed and height, how far the nearest attacker is "
+      f"| {ci(st_)} | {au[SITUATION_STEPS[1]]:.3f} |")
+    w(f"| the carrier's run | the reachable danger with the next ball leaning the way the attacker nearest the "
+      f"ball has been running, from his positions over the last 0.4 s only (`dsv.value.CarrierRun`) | {ci(rn)} | "
+      f"{au[SITUATION_STEPS[2]]:.3f} |")
+    w(f"| the state where it is dangerous | the same state times the xG of a typical shot from the ball: how far "
+      f"the nearest attacker is, the height, the speed, and whether the ball is moving free (in the air, or "
+      f"fast with no attacker within 2.5 m) | {ci(dg)} | {au[SITUATION_STEPS[3]]:.3f} |")
+    w(f"\nWithout any of it the AUC is {au[SITUATION_STEPS[0]]:.3f}; all three together improve held-out log loss "
+      f"by {ci(s)}. Without the situation, cover improves it by {ci(cwo)}; with it, by {ci(cw)}: the difference "
+      "is what cover shared with the situation, mostly whether play is live and where the attack was heading. "
+      f"Its coefficient is {sit['coef_without']:+.2f} without the situation and {sit['coef_with']:+.2f} with it "
+      f"(each unit of logit cover multiplies the odds of a shot by {np.exp(sit['coef_with']):.2f}). Nothing in "
+      "the situation measures the defense, so the defense keeps its credit; for that reason the nearest "
+      "defender's distance to the ball is not part of it, and the run is the attacker's, measured from where "
+      "he has been, not from where the defense lets him go. Held-out calibration where the edge cases sit "
+      "(chance of a shot within 5 s; \"state only\" is the model before the run and the danger terms):\n")
+    w("| moments | n | shot within 5 s | no situation | state only | model now |")
+    w("|---|---|---|---|---|---|")
+    for _, r in sit["calibration"].iterrows():
+        w(f"| {r['group']} | {r['n']:,} | {r['observed']:.1%} | {r['none']:.1%} | {r['before']:.1%} | "
+          f"{r['now']:.1%} |")
+    cal = sit["calibration"].reset_index(drop=True)
+    near, mid_, far = cal.iloc[2], cal.iloc[3], cal.iloc[4]
+    ranked = near["now"] > mid_["now"] > far["now"]
+    over = (mid_["now"] - mid_["observed"] > 0.05) and (far["now"] - far["observed"] > 0.05)
+    w(f"\nA great chance ended in a shot {near['observed']:.0%} of the time with an attacker on the ball, "
+      f"{mid_['observed']:.0%} with the nearest attacker 1 to 4 m away and {far['observed']:.0%} with none within "
+      f"4 m. The model now gives {near['now']:.0%}, {mid_['now']:.0%} and {far['now']:.0%}"
+      + (", in the right order" if ranked else ", not yet in the right order")
+      + ("; it still overrates the moments without an attacker on the ball, because it judges the danger where "
+         "the ball is, not where it will be received.\n" if over else
+         ", close to what happened: the danger terms let a free ball in front of goal count for less than the "
+         "same spot at a striker's feet.\n"))
     w("| outcome | cover | frames (rate) | log loss without → with | difference [95%] | AUC without → with |")
     w("|---|---|---|---|---|---|")
     for (lab, cl), d in ft.items():
         w(f"| {lab} | {cl} | {d['n']:,} ({d['rate']:.1%}) | {d['ll0']:.4f} → {d['ll1']:.4f} | "
           f"{d['dll']:+.4f} [{d['dll_lo']:+.4f}, {d['dll_hi']:+.4f}] | {d['auc0']:.3f} → {d['auc1']:.3f} |")
+    prof, rates, open_break, open_n = brk
+    w("\n**Guarding the goal.** The xG-from-here cover counts both of the defense's jobs. Its odds are the "
+      "danger the defense takes away by reaching the ball first against the danger it leaves where the attack "
+      "would get the ball, and the second is judged with the keeper and the blockers where they are, against a "
+      "keeper standing where keepers stand for that ball position (`dsv.xg.xg_guarded`). So an empty net with the "
+      "ball near it makes the danger left large and cover small, while a keeper up the pitch with the ball far "
+      "away changes nothing. With the goal guarded as usual it is the share of the reachable danger the defense "
+      "holds (\"reaching the ball only\" above, the definition before the guarding was added).\n")
+    w("Counted in every frame, the guarding made cover a worse predictor. The reason is the frames with no phase of "
+      "play: breaks, when nobody can shoot and the keeper may stand anywhere.\n")
+    w("| frames | n | ball off the pitch | ball not tracked | shot within 5 s |")
+    w("|---|---|---|---|---|")
+    for k, d in prof.items():
+        w(f"| {k} | {d['frames']:,} | {d['off']:.1%} | {d['nodet']:.1%} | {d['shot']:.1%} |")
+    w(f"\nOf the {open_n:,} final-third moments where the actual guarding leaves more than e (2.7) times the danger "
+      f"a typical keeper leaves, {open_break:.0%} are breaks. Shot within 5 s in the final third, by how open the "
+      "goal is (danger left with the actual guarding over a typical keeper's):\n")
+    w("| goal | live play: moments | shot within 5 s | breaks: moments | shot within 5 s |")
+    w("|---|---|---|---|---|")
+    for _, r in rates.iterrows():
+        w(f"| {r['open']} | {r['live_n']:,} | {r['live_rate']:.1%} | {r['break_n']:,} | {r['break_rate']:.1%} |")
+    gl = guard["shot within 5 s"]["coef_live"]
+    w("\nGiven its own coefficient on top of reaching the ball (log of that ratio), the guarding goes with "
+      + ("more shots in live play" if gl > 0.1 else "fewer shots in live play" if gl < -0.1 else
+         "about the same number of shots in live play")
+      + " and far fewer in breaks:\n")
+    w("| outcome | coefficient in live play | in breaks | guarding in every frame vs reaching the ball only [95%] "
+      "| guarding in live play vs reaching the ball only [95%] |")
+    w("|---|---|---|---|---|")
+    for lab, g in guard.items():
+        a, b = g["every_vs_space"], g["live_vs_space"]
+        w(f"| {lab} | {g['coef_live']:+.2f} | {g['coef_break']:+.2f} | {a['dll']:+.4f} [{a['dll_lo']:+.4f}, "
+          f"{a['dll_hi']:+.4f}] | {b['dll']:+.4f} [{b['dll_lo']:+.4f}, {b['dll_hi']:+.4f}] |")
+    w("\nSo the cover used everywhere counts the guarding in live play only (`dsv.defense.add_cover_columns`). "
+      "This rule was found after the results above, by looking at why the guarding failed: treat it as exploratory, "
+      "like the rest of this report. Also tried and not kept: counting the guarding only when it makes the goal "
+      "less guarded than usual, or only beyond twice or e times a typical keeper's danger left; each did worse than "
+      "reaching the ball only. The matches hold almost no real empty nets, so how much an empty net raises the "
+      "chance of a shot comes from the structure (one cover, one coefficient), not from measured empty-net rates.\n")
     w(f"\n**Per possession** ({pbase['n']:,} possessions, {pbase['shots']} with a shot or goal; baseline log loss "
       f"{pbase['ll0']:.4f}, AUC {pbase['auc0']:.3f}):\n")
     w("| added to the baseline | log loss | AUC | difference [95%] |")
@@ -451,8 +641,9 @@ def write_report(f, dec, ft, het, pbase, pt, rate, n, epv, eng, model, sp):
         w(f"| {r['team']} | {r['opponent']} | {r['shots_prevented']:+.2f} | {r['shots_conceded']:.0f} |")
     rho = sp[["shots_prevented", "shots_conceded"]].corr(method="spearman").iloc[0, 1]
     w(f"\nAcross the {len(sp)} team-matches, Spearman correlation between shots prevented and shots conceded: "
-      f"{rho:.2f}. Expected to be negative but not strongly so: shots conceded also depend on how often the "
-      "opponent reached dangerous positions, which cover does not measure.\n")
+      f"{rho:.2f}. " + ("Negative, as expected, but far from −1: " if rho < 0 else "Not negative: ")
+      + "shots conceded also depend on how often the opponent reached dangerous positions, which cover does not "
+      "measure.\n")
     (REPORTS / "w6_two_part.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 

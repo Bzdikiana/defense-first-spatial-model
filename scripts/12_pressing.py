@@ -139,7 +139,15 @@ def match_presses(mid, vt, values, model):
 def branch_frame(pr, b):
     cols = ["ball_x", "ball_y", "rd", "rd_xg_here", "cover_xg_here", "cover", "def_goal_side"]
     d = pd.DataFrame({c: pr[f"{b}_{c}"].to_numpy() for c in cols})
+    if "live_t1" in pr.columns and f"{b}_cover_xg_space" in pr.columns:
+        # the goal's guarding counts in live play only (dsv.defense.add_cover_columns)
+        d["cover_xg_here"] = np.where(pr["live_t1"].to_numpy(bool), d["cover_xg_here"],
+                                      pr[f"{b}_cover_xg_space"].to_numpy())
     d["t_in_possession"] = pr["t_in_possession_t1"].to_numpy()
+    # the ball's situation at t1 (its state and the carrier's run) is the same in every branch: only the presser moves
+    for c in DF.SITUATION_COLUMNS:
+        d[c] = pr[f"{c}_t1"].to_numpy() if f"{c}_t1" in pr.columns else np.nan
+    d["phase"] = np.where(pr["live_t1"].to_numpy(bool), "live", None) if "live_t1" in pr.columns else "live"
     return d
 
 
@@ -152,6 +160,12 @@ def values_for_presses(pr, f, poss):
     the situation at the decision (leave-one-match-out); the press's value
     split into the ball part and the shape part; the first-order "held
     position" cost as a secondary comparison."""
+    sit = list(DF.SITUATION_COLUMNS)
+    ph = f[["match_id", "possession_id", "frame"] + sit].assign(live_t1=DF.is_live(f)).rename(
+        columns={"frame": "t1", **{c: f"{c}_t1" for c in sit}})
+    pr = pr.drop(columns=["live_t1"] + [f"{c}_t1" for c in sit], errors="ignore").merge(
+        ph, on=["match_id", "possession_id", "t1"], how="left")
+    pr["live_t1"] = np.where(pr["live_t1"].isna(), True, pr["live_t1"]).astype(bool)   # not in the table: live
     model = DF.fit_two_part(f, f["y"], cover_col="cover_xg_here")
     typical = DF.fit_typical_cover(f, cover_col="cover_xg_here")
     p_full = model.predict(f)

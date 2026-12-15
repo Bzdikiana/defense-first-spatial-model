@@ -49,3 +49,58 @@ def test_offside_players():
     assert V.offside_players(s, meta, True).tolist() == [True, False, False, False, False]
     s.ball = np.array([46.0, 0.0])                   # ball ahead of the attacker: onside
     assert not V.offside_players(s, meta, True).any()
+
+
+def _tracking(n_frames=12):
+    """Two attackers (home) and a defender; attacker 1 runs +x at 5 m/s and has the ball at his feet."""
+    rows, ball = [], []
+    for f in range(n_frames):
+        x1 = 0.5 * f                                        # 5 m/s at 10 fps
+        rows += [dict(frame=f, player_id=1, is_home=True, x=x1, y=0.0),
+                 dict(frame=f, player_id=2, is_home=True, x=-20.0, y=10.0 - 0.3 * f),
+                 dict(frame=f, player_id=3, is_home=False, x=x1 + 2.0, y=1.0)]
+        ball.append(dict(frame=f, bx=x1 + 0.3, by=0.0))
+    return pd.DataFrame(rows), pd.DataFrame(ball)
+
+
+def test_carrier_runs_from_past_positions_only():
+    pl, ball = _tracking()
+    v, pid = V.carrier_runs(pl, ball, [8, 8, 2, 50], [True, False, True, True], fps=10.0)
+    assert pid.tolist() == [1, 3, 1, -1]                    # nearest of the attacking side; no ball at frame 50
+    assert v[0] == pytest.approx([5.0, 0.0])               # 2 m in the last 0.4 s
+    assert v[1] == pytest.approx([5.0, 0.0])               # the away side's nearest also runs +x
+    assert v[2].tolist() == [0.0, 0.0]                      # no position 0.4 s before frame 2
+    assert v[3].tolist() == [0.0, 0.0]
+    later = pl.assign(x=np.where((pl["frame"] > 8) & (pl["player_id"] == 1), 99.0, pl["x"]))
+    assert V.carrier_runs(later, ball, [8], [True], fps=10.0)[0][0] == pytest.approx([5.0, 0.0])
+
+
+def test_carrier_run_reach_leans_the_way_he_runs():
+    grid = PC.make_grid(105, 68, 2.0)
+    c, ball = grid.cells, np.array([0.0, 0.0])
+    lp = V.OPEN_DATA_TRANSITION.logpdf(0.0, 0.0, c[:, 0], c[:, 1], 52.5, 34.0)
+    a = np.exp(lp - lp.max()); a /= a.sum()
+    run = V.CarrierRun(mix=1.0, run=3.0)
+    still = run.reach(a, c, ball, [0.0, 0.0])
+    assert still.sum() == pytest.approx(1.0) and np.allclose(still, a)
+    ahead = run.reach(a, c, ball, [6.0, 0.0])
+    fwd = c[:, 0] > 5
+    assert ahead[fwd].sum() > still[fwd].sum() + 0.1
+    back = run.reach(a, c, ball, [-6.0, 0.0])
+    assert back[fwd].sum() < still[fwd].sum() - 0.1
+
+
+def test_fit_carrier_run_finds_a_run_that_is_there():
+    rng = np.random.default_rng(0)
+    n = 1500
+    bx, by = rng.uniform(-30, 30, n), rng.uniform(-20, 20, n)
+    vx, vy = rng.normal(0, 3, n), rng.normal(0, 3, n)
+    tx = np.clip(bx + 1.2 * vx + rng.normal(0, 6, n), -52, 52)       # the ball goes the way he runs
+    ty = np.clip(by + 1.2 * vy + rng.normal(0, 6, n), -33, 33)
+    tr = pd.DataFrame(dict(match_id=0, bx=bx, by=by, tx=tx, ty=ty, half_l=52.5, half_w=34.0, vx=vx, vy=vy))
+    run = V.fit_carrier_run(tr, V.OPEN_DATA_TRANSITION)
+    assert run.run > 1.0
+    assert (V.carrier_run_loglik(tr, V.OPEN_DATA_TRANSITION, run).mean()
+            > V.carrier_run_loglik(tr, V.OPEN_DATA_TRANSITION, None).mean() + 0.05)
+    shuffled = tr.assign(vx=rng.permutation(vx), vy=rng.permutation(vy))      # no run in the data
+    assert abs(V.fit_carrier_run(shuffled, V.OPEN_DATA_TRANSITION).run) < 0.6

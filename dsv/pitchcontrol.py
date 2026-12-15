@@ -20,8 +20,8 @@ total control > 1 whenever several players are already at a cell before the
 ball, which is common on cells far from the ball.
 
 Coordinates are the direction-normalized tracking frame (home attacks +x),
-centre origin, metres. Offside is not modelled here; it belongs to the
-accessibility weight (dsv.value).
+centre origin, metres. Offside is not modelled here: `dsv.threat` applies
+it when it weighs the attack's control.
 """
 from __future__ import annotations
 
@@ -173,6 +173,7 @@ class FrameState:
     vmax: np.ndarray        # (n,)
     ball: np.ndarray        # (2,)
     possession: Optional[str]  # 'home team' / 'away team' / None
+    since_seen: Optional[np.ndarray] = None  # (n,) seconds since each player was last detected
 
     @property
     def attacking_home(self) -> Optional[bool]:

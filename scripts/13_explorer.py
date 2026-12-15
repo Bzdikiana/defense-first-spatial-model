@@ -135,7 +135,7 @@ def zones18(v, cells_att, L, W):
 
 def match_context(mid, vt, model_t):
     meta, players, ball, events, _ = s06.load(mid)
-    return dict(meta=meta, events=events, poss=T.team_possessions(events, meta),
+    return dict(meta=meta, events=events, poss=T.team_possessions(events, meta), players=players, ball=ball,
                 fx=T._Frames(players, ball, meta, PC.vmax_lookup(vt, mid), model_t.params),
                 grid=PC.make_grid(meta.pitch_length, meta.pitch_width, model_t.cell))
 
@@ -177,26 +177,38 @@ def possession_payload(pk, ctx, xg_fn, model, typical, model_t, grades):
     name = {i: pl.name for i, pl in meta.players.items()}
 
     rows, fields, roster, cell_max = [], {"open_xg": [], "open_xt": [], "pc": []}, {}, {"open_xg": 0.0, "open_xt": 0.0}
-    for f in range(start + start % 2, end + 1, STEP):
-        if not fx.has(f) or not np.isfinite(fx.ball.loc[f]).all():
-            continue
+    # the carrier's run, from past positions only (as in dsv.threat.match_threat)
+    todo = [f for f in range(start + start % 2, end + 1, STEP) if fx.has(f) and np.isfinite(fx.ball.loc[f]).all()]
+    runs, _ = V.carrier_runs(ctx["players"], ctx["ball"], todo, [ah] * len(todo), FPS, model_t.run.lag_s)
+    run_of = dict(zip(todo, runs))
+    for f in todo:
         st = fx.state(f)
         a = T._transition_probs(model_t.transition, s * st.ball, cells_att, L, W)
-        pc = T.player_control(st, cells, model_t.params)
+        a_run = model_t.run.reach(a, cells, st.ball, run_of[f])
+        pc = T.control_onside(st, ah, cells, model_t.params)
         att = st.is_home == ah
         pc_att = pc[:, att].sum(1)
         w_xg, w_xt = a * xg_v, a * xt_v
         rd_xg, rd_xt = float(w_xg.sum()), float(w_xt.sum())
-        o_xg, o_xt = w_xg * pc_att, w_xt * pc_att
+        tc_xg_typ = float((w_xg * pc_att).sum())
+        # the danger left open with the goal guarded as it is (keeper and blockers where they stand), in live
+        # play; in a break (no phase of play) the goal as usually guarded (dsv.defense.add_cover_columns)
+        live = f not in ctx.get("breaks", ())
+        o_xg = (a * T.guarded_xg(st, ah, cells_att, L) if live else w_xg) * pc_att
+        o_xt = w_xt * pc_att
         tc_xg, tc_xt = float(o_xg.sum()), float(o_xt.sum())
         cell_max["open_xg"], cell_max["open_xt"] = max(cell_max["open_xg"], o_xg.max()), max(cell_max["open_xt"], o_xt.max())
         dmask = ~att
-        shares = (w_xg[:, None] * pc[:, dmask]).sum(0) / rd_xg
+        denom = max(rd_xg - tc_xg_typ, 0.0) + tc_xg
+        shares = (w_xg[:, None] * pc[:, dmask]).sum(0) / denom
         bx, by = s * st.ball
         for i, d, gk, vm in zip(st.player_id, dmask, st.is_gk, st.vmax):
             roster.setdefault(int(i), [num.get(int(i)), int(d), int(gk), round(float(vm), 3)])
         row = dict(frame=f, t=(f - start) / FPS, ball_x=bx, ball_y=by, rd=rd_xt, rd_xg_here=rd_xg,
-                   cover=1 - tc_xt / rd_xt, cover_xg_here=1 - tc_xg / rd_xg, tc=tc_xt, tc_xg=tc_xg,
+                   rd_run=float((a_run * xt_v).sum()), rd_run_xg_here=float((a_run * xg_v).sum()),
+                   cover=1 - tc_xt / rd_xt, cover_xg_here=float(DF.guarded_cover(rd_xg, tc_xg_typ, tc_xg)), tc=tc_xt,
+                   tc_xg=tc_xg, phase="live" if live else None, ball_speed=float(fx.ball_speed.get(f, np.nan)),
+                   ball_height=float(fx.ball_z.get(f, np.nan)), att_to_ball=T.to_ball(st, ah)[0],
                    t_in_possession=(f - p["frame_start"]) / FPS,
                    def_goal_side=int((dmask & (s * st.pos[:, 0] > bx)).sum()),
                    zones_xg=zones18(o_xg, cells_att, L, W), zones_xt=zones18(o_xt, cells_att, L, W),
@@ -304,6 +316,8 @@ def main():
     legacy = {}
     for mid in dict.fromkeys(p["match_id"] for p in picks):       # one match in memory at a time
         ctx = match_context(mid, vt, model_t)
+        fm = frames[frames["match_id"] == mid]
+        ctx["breaks"] = set(fm.loc[~DF.is_live(fm), "frame"].astype(int))
         for pk in (p for p in picks if p["match_id"] == mid):
             legacy[pk["key"]] = possession_payload(pk, ctx, xg_fn, model, typical, model_t, grades)[1]
             print(f"  {pk['key']}: {len(legacy[pk['key']]['frames']['t'])} frames", flush=True)
