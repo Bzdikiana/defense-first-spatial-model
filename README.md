@@ -86,7 +86,7 @@ and more matches per player.
 Python 3.10 or newer. In a clean environment:
 
 ```
-git clone <this repository> && cd <repository>
+git clone https://github.com/Bzdikiana/defensive-cover.git && cd defensive-cover
 python -m pip install -e .
 python -m pip install notebook
 jupyter notebook submission.ipynb
