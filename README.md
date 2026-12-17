@@ -5,7 +5,7 @@ A tracking-based measure of defending for the SkillCorner X PySport Analytics Cu
 track), built on the SkillCorner open data (A-League 2024/25, 20 matches) and shipped as the
 `dsv` Python package.
 
-Video (1 minute): *link to be added*
+Video (1 minute): https://youtu.be/71fOXHzGH5E
 
 ## Introduction
 
